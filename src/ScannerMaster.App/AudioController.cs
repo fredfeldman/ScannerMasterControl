@@ -1,0 +1,154 @@
+using System.IO;
+using Uniden.Audio;
+using Uniden.Audio.Rtsp;
+using Uniden.Session;
+
+namespace ScannerMaster.App;
+
+/// <summary>
+/// Runs one audio source for a connected scanner: starts it, retries every 10 s if it fails or
+/// drops, and attaches the per-call recorder and the speaker monitor as requested.
+/// Call from the UI thread; status events come back on it.
+/// </summary>
+public sealed class AudioController : IAsyncDisposable
+{
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(10);
+
+    private CancellationTokenSource? _cts;
+    private Task? _run;
+    private IAudioSource? _source;
+    private CallAudioRecorder? _recorder;
+    private AudioMonitor? _monitor;
+    private string _folder = "";
+    private bool _record;
+    private bool _listen;
+
+    public event Action<string>? StatusChanged;
+
+    public bool IsActive => _cts is not null;
+
+    public void Start(Func<IAudioSource> factory, string recordingFolder, bool record, bool listen)
+    {
+        if (_cts is not null) throw new InvalidOperationException("Audio already running.");
+        _folder = recordingFolder;
+        _record = record;
+        _listen = listen;
+        _cts = new CancellationTokenSource();
+        _run = RunAsync(factory, _cts.Token);
+    }
+
+    public async Task StopAsync()
+    {
+        var cts = _cts;
+        if (cts is null) return;
+        _cts = null;
+        cts.Cancel();
+        if (_run is not null)
+        {
+            try { await _run; } catch (OperationCanceledException) { }
+        }
+        cts.Dispose();
+        StatusChanged?.Invoke("Audio off");
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
+
+    public void SetRecording(bool on, string folder)
+    {
+        _record = on;
+        if (_folder != folder) { _folder = folder; DetachRecorder(); }
+        if (_source is null) return;
+        if (on && _recorder is null) _recorder = new CallAudioRecorder(_source, _folder);
+        if (!on) DetachRecorder();
+    }
+
+    public void SetListening(bool on)
+    {
+        _listen = on;
+        if (_source is null) return;
+        if (on && _monitor is null) _monitor = TryCreateMonitor(_source);
+        if (!on) { _monitor?.Dispose(); _monitor = null; }
+    }
+
+    /// <summary>Opens a recording for <paramref name="call"/>; returns its path or null when not recording.</summary>
+    public string? BeginCall(CallRecord call)
+    {
+        try { return _recorder?.Begin(call); }
+        catch (IOException ex)
+        {
+            StatusChanged?.Invoke($"Recording failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    public string? EndCall() => _recorder?.End();
+
+    private async Task RunAsync(Func<IAudioSource> factory, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var source = factory();
+            StatusChanged?.Invoke($"Audio: connecting to {source.Description}…");
+            var stopped = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            source.Stopped += e => stopped.TrySetResult(e);
+            try
+            {
+                await source.StartAsync(ct);
+                Attach(source);
+                StatusChanged?.Invoke($"Audio: {Describe(source)}");
+                var error = await stopped.Task.WaitAsync(ct);
+                StatusChanged?.Invoke($"Audio stopped{(error is null ? "" : $": {error.Message}")}. Retrying in {RetryDelay.TotalSeconds:F0}s…");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                StatusChanged?.Invoke($"Audio unavailable: {ex.Message} Retrying in {RetryDelay.TotalSeconds:F0}s…");
+            }
+            finally
+            {
+                Detach();
+                await source.DisposeAsync();
+            }
+
+            try { await Task.Delay(RetryDelay, ct); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private void Attach(IAudioSource source)
+    {
+        _source = source;
+        if (_record) _recorder = new CallAudioRecorder(source, _folder);
+        if (_listen) _monitor = TryCreateMonitor(source);
+    }
+
+    private void Detach()
+    {
+        DetachRecorder();
+        _monitor?.Dispose();
+        _monitor = null;
+        _source = null;
+    }
+
+    private void DetachRecorder()
+    {
+        _recorder?.Dispose();
+        _recorder = null;
+    }
+
+    private AudioMonitor? TryCreateMonitor(IAudioSource source)
+    {
+        try { return new AudioMonitor(source); }
+        catch (Exception ex)
+        {
+            StatusChanged?.Invoke($"Cannot play audio: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static string Describe(IAudioSource s) => s switch
+    {
+        RtspAudioSource r => $"network stream {r.Codec} via {r.TransportMode}",
+        _ => s.Description,
+    };
+}

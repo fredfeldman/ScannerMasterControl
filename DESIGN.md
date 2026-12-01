@@ -1,0 +1,113 @@
+# Design
+
+This document covers how Scanner Master Control is built and what has been learned about the Uniden SDS protocol. [PLAN.md](PLAN.md) has the original plan and the history of each phase.
+
+## Projects
+
+```
+Uniden.Transport   net10.0           bytes in/out: SerialTransport, UdpTransport, UnidenFramer, UnidenLink, discovery
+Uniden.Protocol    net10.0           pure: ScannerInfo, GltReply, PlainReply/Replies, UnidenCommands, ScannerKeys
+Uniden.Session     net10.0           ScannerSession (lifecycle, reconnect, watchdog), CallTracker
+Uniden.Audio       net10.0-windows   RtspAudioSource, LineInAudioSource, AudioMonitor, CallAudioRecorder, ClipPlayer (NAudio)
+ScannerMaster.Core net10.0           CallLog (SQLite), CsvExport, AppPaths, AppLog
+ScannerMaster.App  net10.0-windows   WPF + CommunityToolkit.Mvvm: MainViewModel → OverviewViewModel + ScannerViewModel per scanner
+ScannerMaster.Probe net10.0-windows  smc-probe CLI: capture, scan, soak, audio, discover, simulate
+Uniden.Tests       net10.0-windows   xUnit: real SDS200 captures + FakeScanner + FakeRtspServer
+```
+
+Dependencies only point downward: Transport ← Protocol ← Session ← Audio/Core ← App/Probe. Only the protocol and session layers know the command set, and the App contains no protocol code.
+
+## Data flow
+
+```
+SerialPort/UDP ──bytes──▶ UnidenLink ──frames──▶ UnidenFramer
+                              │ matches replies to the pending query (by 3-letter echo)
+                              │ everything else ─▶ Unsolicited channel
+                              ▼
+                        ScannerSession ── PSI pushes ─▶ ScannerInfo ─▶ StatusReceived
+                              │                                  │
+                              │                                  ▼
+                              │                            CallTracker ─▶ CallStarted/Ended
+                              ▼                                  │
+                     ScannerViewModel (UI thread) ◀──────────────┘
+                     ├─ display properties
+                     ├─ AudioController ─▶ CallAudioRecorder (WAV per call)
+                     └─ CallLog.Add (SQLite) ─▶ MainViewModel/Overview
+```
+
+### Threading
+
+- `UnidenLink` runs one read loop per connection, and one query is outstanding at a time (`SemaphoreSlim`).
+- `ScannerSession` raises its events on background threads. `ScannerViewModel.Post` moves everything onto the WPF dispatcher, so the CallTracker, CallLog writes and recorder Begin/End all run on the UI thread.
+- NAudio callbacks (`DataAvailable`) arrive on audio threads. `CallAudioRecorder` and `AudioMonitor` lock their own state.
+
+## Protocol facts
+
+Confirmed on an **SDS200, firmware 1.23.01**, over USB serial and UDP:
+
+| Topic | Finding |
+|---|---|
+| USB | CDC serial, `VID_1965&PID_001A` "Uniden Serial Port". Only in the scanner's *Serial Port* USB mode. |
+| Network | UDP port **50536**. The same commands work over UDP, and large XML replies arrive in several datagrams. MAC prefix `00-E0-11`. |
+| Framing | Plain replies are `CMD,fields\r`. XML replies start `CMD,<XML>,\r` and run until the root element closes. |
+| Errors | `ERR` = unknown command. `CMD,NG` = rejected arguments or state. |
+| Status push | `PSI,<ms>` replies `PSI,OK`, then pushes arrive with the header **`PSI,<XML>,`** (not `GSI`) about every interval + 40 ms. `PSI,0` stops them. |
+| ScannerInfo | `Index="4294967295"` means none. `Rssi="-999"` means no reading. Audio is open when `Property/@Mute="Unmute"`. |
+| Calls | `UnitID/@U_Id` (`UID:7555209`), `TGID/@TGID` (`TGID:502`), `TGID/@SvcType` and `P25Status` (`PT1` voice, `Data` idle) |
+| GLT | `FL`, `SYS,<fl>`, `DEPT,<sys>`, `SITE,<sys>`, `TGID,<dept>` and `CFREQ,<dept>` all work. **One request streams every page by itself**: `<Footer No="1..n" EOT="0/1"/>`. There is no "next page" command. |
+| Stale data | Pages and pushes from an earlier program can still be queued on the USB port when it is reopened (18 frames were seen once). |
+| FQK | Returns 100 values. 0 = not assigned. 1/2 are unverified. `SQK`/`DQK` return `ERR` without arguments. |
+| Set commands | `VOL,n` → `VOL,OK`, `SQL,n` → `SQL,OK`, `KEY,F,P` → `KEY,OK` |
+| Other replies | `STS`, `GLG`, `PWR` (RSSI + frequency in 100 Hz units), `DTM` and `LCR` answer. `BAV` → `ERR`. |
+| RTSP | Port 554 accepted one TCP connection, then refused every connection, even after a power cycle. **Unresolved.** |
+
+What the code does about it:
+- `ScannerSession.ClassifyGltPage` skips pages until `No="1"` and stops at `EOT="1"`.
+- `UnidenLink.IsPush` keeps PSI pushes from ever being taken as a query's reply.
+- Parsers keep unknown elements and attributes (`ScannerElement.Attributes`), so new firmware fields aren't lost.
+
+## Session behaviour
+
+- **Start:** `MDL` and `VER` must answer before the session counts as `Connected`. The push interval is then (re)applied.
+- **Dead link:** if the read loop ends (USB unplugged), or nothing arrives for max(5 s, 4 × push interval), the session probes with `MDL`. No answer means a reconnect with backoff (0.5, 1, 2, 5, 10 s). If the scanner answers but pushes have stopped, it re-sends `PSI`.
+- **Stop:** sends `PSI,0` so the scanner is quiet for the next program.
+
+## Calls
+
+`CallTracker` turns snapshots into calls:
+- A call starts when audio opens.
+- It ends when audio closes, the channel or system changes, or a different unit ID keys up.
+- A unit ID that arrives late, and stronger RSSI readings, update the current call.
+
+The status-push delay (≈ the interval) is why the recorder keeps 0.75 s of audio from before the call was detected.
+
+## Storage
+
+- **Call log:** SQLite in WAL mode. Table `calls(id, scanner, start_utc, end_utc, duration_s, system, department, channel, tgid, unit_id, service, freq_hz, max_rssi, audio_path)`, with indexes on `start_utc` and `(scanner, start_utc)`. Times are stored as ISO-8601 UTC strings. `scanner` is the profile name.
+- **Settings:** `settings.json` with a `Scanners[]` list of profiles plus global recording folder and window placement. The old single-scanner fields are migrated into a profile named "SDS200".
+- **AppPaths:** decides normal vs portable locations. Portable mode is turned on by `portable.txt` next to the exe.
+
+## Audio
+
+- `RtspAudioSource` uses one TCP connection for DESCRIBE/SETUP/PLAY. It tries RTP interleaved over that connection first and falls back to UDP (even/odd port pair). It decodes PCMU/PCMA/L16, sends GET_PARAMETER keep-alives and **always sends TEARDOWN**, because the SDS200 server looked fragile.
+- `AudioController` (App) retries a failed or dropped source every 10 s and attaches the recorder and speaker monitor on demand.
+- NAudio is pinned to **2.2.1**: 3.x renamed `WaveInEvent`/`WaveOutEvent` and changed `BufferedWaveProvider`.
+
+## UI notes
+
+- The WPF Fluent theme is enabled with `ThemeMode="Dark"`. Its `ListViewItem` style breaks `GridView` rows, so the grids use `DataGrid`.
+- The tabs are a `TabControl` bound to `MainViewModel.Tabs`: the Overview plus one entry per scanner, each templated by type.
+- View models override `ToString()` to give tabs and tree items sensible UI Automation names. The ToggleButtons inside `ItemsControl` are not exposed to UIA.
+- Unhandled UI exceptions are logged to `crash-*.log` and the app keeps running. Background-thread crashes are logged before the process ends.
+
+## Testing
+
+- `dotnet test` runs 62 tests in about 2 s.
+- **Real captures:** in `tests/Uniden.Tests/TestData`, from the SDS200 (no GPS data). They include a 2-minute PSI byte stream, GLT pages for every list level and a 9-page GLT byte stream.
+- **FakeScanner:** an in-memory scanner for session tests. It can unplug, freeze, interleave pushes with replies and queue stale GLT pages.
+- **FakeRtspServer:** for the RTSP client, over TCP interleaved and with a forced UDP fallback.
+- **On hardware:** `smc-probe soak` and the app's own logs.
+
+## Release
+
+`build/publish.ps1` runs the tests and publishes both executables self-contained and single-file. The native SQLite library is embedded, the files are compressed, and the PDBs are embedded. It then zips them with the docs into `dist/`. The version comes from `Directory.Build.props`.

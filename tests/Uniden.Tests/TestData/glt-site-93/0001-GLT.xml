@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <SITE Index="96" SiteId="0" Name="Fort Worth Layer 1" Avoid="Off" Q_Key="None" />
+  <SITE Index="104" SiteId="0" Name="Irving" Avoid="Off" Q_Key="None" />
+  <SITE Index="112" SiteId="0" Name="Dallas Layer 1" Avoid="Off" Q_Key="None" />
+  <SITE Index="120" SiteId="0" Name="Fort Worth Layer 2" Avoid="Off" Q_Key="None" />
+  <SITE Index="128" SiteId="0" Name="Dallas Layer 2" Avoid="Off" Q_Key="None" />
+  <SITE Index="136" SiteId="0" Name="Northeast Tarrant" Avoid="Off" Q_Key="None" />
+  <SITE Index="144" SiteId="0" Name="Johnson Co Simulcast" Avoid="Off" Q_Key="None" />
+  <SITE Index="152" SiteId="0" Name="Mansfield" Avoid="Off" Q_Key="None" />
+  <SITE Index="160" SiteId="0" Name="Texas Motor Speedway" Avoid="Off" Q_Key="None" />
+  <SITE Index="167" SiteId="0" Name="Grand Prairie" Avoid="Off" Q_Key="None" />
+  <SITE Index="175" SiteId="0" Name="Arlington" Avoid="Off" Q_Key="None" />
+  <SITE Index="183" SiteId="0" Name="SW Johnson Co" Avoid="Off" Q_Key="None" />
+  <Footer No="1" EOT="0"/>
+</GLT>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="2907" TGroupId="0" Name="Interoperability" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3117" TGroupId="0" Name="Irving Fire" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3149" TGroupId="0" Name="Irving Police" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3205" TGroupId="0" Name="Irving Services" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3231" TGroupId="0" Name="Johnson County - Cities" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3245" TGroupId="0" Name="Johnson County - Cleburne" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3271" TGroupId="0" Name="Johnson County Fire" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3303" TGroupId="0" Name="Johnson County Law Common" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3325" TGroupId="0" Name="Johnson County Sheriff" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3353" TGroupId="0" Name="Kennedale" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3399" TGroupId="0" Name="Lake Worth" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3423" TGroupId="0" Name="Lancaster" Avoid="Off" Q_Key="0" />
+  <Footer No="7" EOT="0"/>
+</GLT>

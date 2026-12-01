@@ -1,0 +1,28 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>ScannerMasterControl</AssemblyName>
+    <RootNamespace>ScannerMaster.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Uniden.Session\Uniden.Session.csproj" />
+    <ProjectReference Include="..\Uniden.Protocol\Uniden.Protocol.csproj" />
+    <ProjectReference Include="..\Uniden.Transport\Uniden.Transport.csproj" />
+    <ProjectReference Include="..\ScannerMaster.Core\ScannerMaster.Core.csproj" />
+    <ProjectReference Include="..\Uniden.Audio\Uniden.Audio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+</Project>

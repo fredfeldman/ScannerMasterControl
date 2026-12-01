@@ -1,0 +1,8 @@
+# Normalise text to LF in the repo; check out with the platform's line endings.
+* text=auto
+
+# Raw scanner captures: byte-exact (framing tests depend on the CRs).
+*.bin binary
+*.ico binary
+*.png binary
+*.jpg binary

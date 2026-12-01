@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="3465" TGroupId="0" Name="Mansfield" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3537" TGroupId="0" Name="Northeast Tarrant (Site 3)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3861" TGroupId="0" Name="Other" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3865" TGroupId="0" Name="Pantego" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3871" TGroupId="0" Name="Richland Hills" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3875" TGroupId="0" Name="River Oaks" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3881" TGroupId="0" Name="Saginaw" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3899" TGroupId="0" Name="Sansom Park" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3907" TGroupId="0" Name="South West Regional Comm Center" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3965" TGroupId="0" Name="Southwestern Baptist Theological Seminary" Avoid="Off" Q_Key="0" />
+  <DEPT Index="3969" TGroupId="0" Name="Tarrant County Constables (Layer 2) " Avoid="Off" Q_Key="0" />
+  <DEPT Index="3993" TGroupId="0" Name="Tarrant County Constables Backup (Layer 1) " Avoid="Off" Q_Key="0" />
+  <Footer No="8" EOT="0"/>
+</GLT>

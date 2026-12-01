@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="1891" TGroupId="0" Name="Fort Worth Fire (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1967" TGroupId="0" Name="Fort Worth Fire Backup (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2045" TGroupId="0" Name="Fort Worth MedStar (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2107" TGroupId="0" Name="Fort Worth MedStar Backup (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2169" TGroupId="0" Name="Fort Worth Police Central (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2203" TGroupId="0" Name="Fort Worth Police Central (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2211" TGroupId="0" Name="Fort Worth Police Citywide (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2317" TGroupId="0" Name="Fort Worth Police Citywide Backup (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2407" TGroupId="0" Name="Fort Worth Police East (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2439" TGroupId="0" Name="Fort Worth Police North (Layer 1)" Avoid="Off" Q_Key="0" />
+  <Footer No="5" EOT="0"/>
+</GLT>

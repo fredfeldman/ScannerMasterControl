@@ -1,0 +1,64 @@
+﻿<Window x:Class="ScannerMaster.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:ScannerMaster.App.ViewModels"
+        xmlns:views="clr-namespace:ScannerMaster.App.Views"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance vm:MainViewModel}"
+        Title="Scanner Master Control" Icon="Assets/app.ico" WindowStartupLocation="CenterScreen"
+        Height="840" Width="1400" MinHeight="640" MinWidth="1240">
+
+    <Window.Resources>
+        <DataTemplate DataType="{x:Type vm:OverviewViewModel}">
+            <views:OverviewView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ScannerViewModel}">
+            <views:ScannerView />
+        </DataTemplate>
+    </Window.Resources>
+
+    <TabControl ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" Padding="0">
+        <TabControl.ItemTemplate>
+            <!-- Tab headers: "Overview", or a scanner's name with its state dot and a close button. -->
+            <DataTemplate>
+                <ContentControl Content="{Binding}">
+                    <ContentControl.Resources>
+                        <DataTemplate DataType="{x:Type vm:OverviewViewModel}">
+                            <TextBlock Text="Overview" />
+                        </DataTemplate>
+                        <DataTemplate DataType="{x:Type vm:ScannerViewModel}">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="Gray" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding StateText}" Value="Connected">
+                                                    <Setter Property="Fill" Value="{StaticResource RxOn}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsReceiving}" Value="True">
+                                                    <Setter Property="Fill" Value="#7CFF9F" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding StateText}" Value="Reconnecting…">
+                                                    <Setter Property="Fill" Value="Orange" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                <Button Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"
+                                        Padding="4,2" MinWidth="0" MinHeight="0" Margin="8,0,0,0" Background="Transparent" BorderThickness="0"
+                                        ToolTip="Remove this scanner (disconnects it; its logged calls are kept)"
+                                        Command="{Binding DataContext.RemoveScannerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.Resources>
+                </ContentControl>
+            </DataTemplate>
+        </TabControl.ItemTemplate>
+    </TabControl>
+</Window>

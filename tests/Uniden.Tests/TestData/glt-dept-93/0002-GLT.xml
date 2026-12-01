@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="491" TGroupId="0" Name="Crowley" Avoid="Off" Q_Key="0" />
+  <DEPT Index="657" TGroupId="0" Name="Dallas County Fire Rescue" Avoid="Off" Q_Key="0" />
+  <DEPT Index="663" TGroupId="0" Name="Dallas County Higher Education" Avoid="Off" Q_Key="0" />
+  <DEPT Index="667" TGroupId="0" Name="Dallas County Services" Avoid="Off" Q_Key="0" />
+  <DEPT Index="689" TGroupId="0" Name="Dallas County Sheriff/Constables (Dallas Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="755" TGroupId="0" Name="Dallas Events" Avoid="Off" Q_Key="0" />
+  <DEPT Index="885" TGroupId="0" Name="Dallas Fire Rescue" Avoid="Off" Q_Key="0" />
+  <DEPT Index="937" TGroupId="0" Name="Dallas ISD " Avoid="Off" Q_Key="0" />
+  <DEPT Index="953" TGroupId="0" Name="Dallas Office of Cultural Affairs" Avoid="Off" Q_Key="0" />
+  <DEPT Index="985" TGroupId="0" Name="Dallas Office of Emergency Management" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1013" TGroupId="0" Name="Dallas Police Central" Avoid="Off" Q_Key="0" />
+  <Footer No="2" EOT="0"/>
+</GLT>

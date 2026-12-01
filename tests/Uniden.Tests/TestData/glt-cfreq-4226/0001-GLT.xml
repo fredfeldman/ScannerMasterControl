@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <CFREQ Index="4228" CFreqId="0" Name="GMRS 462.5500" Avoid="Off" Freq=" 462.550000MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <CFREQ Index="4230" CFreqId="0" Name="GMRS 462.5750" Avoid="Off" Freq=" 462.575000MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <CFREQ Index="4232" CFreqId="0" Name="GMRS 462.6000" Avoid="Off" Freq=" 462.600000MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <CFREQ Index="4234" CFreqId="0" Name="GMRS 462.6250" Avoid="Off" Freq=" 462.625000MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <CFREQ Index="4236" CFreqId="0" Name="GMRS 462.6500" Avoid="Off" Freq=" 462.650000MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <CFREQ Index="4238" CFreqId="0" Name="GMRS 462.6750" Avoid="Off" Freq=" 462.675000MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <CFREQ Index="4240" CFreqId="0" Name="GMRS 462.7000" Avoid="Off" Freq=" 462.700000MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <Footer No="1" EOT="0"/>
+</GLT>

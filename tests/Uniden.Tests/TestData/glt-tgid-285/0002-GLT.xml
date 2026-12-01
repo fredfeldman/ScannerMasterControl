@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <TGID Index="303" Tid="0" Name="Arl FD Trng" Avoid="Off" TGID="7027" AudioType="DIGITAL" SvcType="Fire-Talk" N_Tag="None" />
+  <TGID Index="305" Tid="0" Name="Arl FD Tac 1" Avoid="Off" TGID="7114" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <Footer No="2" EOT="1"/>
+</GLT>

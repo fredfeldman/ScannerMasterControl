@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScannerInfo Mode="Trunk Scan" V_Screen="trunk_scan">
+  <MonitorList Name="NorthTexasTrucked" Index="14" ListType="FL" Q_Key="0" N_Tag="0" DB_Counter="0" />
+  <System Name="NorthTexasTrucked" Index="93" Avoid="Off" SystemType="P25 Trunk" Q_Key="0" N_Tag="None" Hold="Off" />
+  <Department Index="4294967295" Avoid="Off" Q_Key="0" Hold="Off" />
+  <TGID Index="4294967295" Avoid="Off" TGID="TGID: ---" SetSlot="Slot Any" RecSlot="Slot None" N_Tag="None" Hold="Off" P_Ch="Off" LVL="0" />
+  <UnitID />
+  <Site Name="Dallas Layer 1" Index="112" Avoid="Off" Q_Key="None" Hold="Off" Mod="NFM" />
+  <SiteFrequency Freq=" 774.568750MHz" IFX="Off" SAS="NAC 44Ah" SAD="NAC 44Ah" />
+  <DualWatch PRI="Off" CC="Off" WX="Off" />
+  <Property F="Off" VOL="5" SQL="2" Sig="3" Att="Off" Rec="Off" KeyLock="Off" P25Status="Data" Mute="Mute" Backlight="100" A_Led="Off" Dir="Up" Rssi="-999" />
+  <ViewDescription>
+    <OverWrite Text="ID Scanning..." />
+  </ViewDescription>
+</ScannerInfo>

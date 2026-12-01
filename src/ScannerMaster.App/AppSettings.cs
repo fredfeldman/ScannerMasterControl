@@ -1,0 +1,114 @@
+using System.IO;
+using System.Text.Json;
+
+namespace ScannerMaster.App;
+
+/// <summary>One scanner's connection and audio preferences.</summary>
+public sealed class ScannerSettings
+{
+    /// <summary>Tab title, and the scanner name stored with each logged call.</summary>
+    public string Name { get; set; } = "Scanner";
+    public string? SerialPort { get; set; }
+    public bool UseNetwork { get; set; }
+    public string Host { get; set; } = "";
+    public int PushIntervalMs { get; set; } = 500;
+
+    /// <summary>"none", "network", or "linein:&lt;device name&gt;".</summary>
+    public string AudioSource { get; set; } = "none";
+    public bool RecordCalls { get; set; } = true;
+    public bool MonitorAudio { get; set; }
+}
+
+public sealed class WindowPlacement
+{
+    public double Left { get; set; }
+    public double Top { get; set; }
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public bool Maximized { get; set; }
+}
+
+/// <summary>Preferences, stored in settings.json (see <see cref="ScannerMaster.Core.AppPaths"/>).</summary>
+public sealed class AppSettings
+{
+    public List<ScannerSettings> Scanners { get; set; } = [];
+
+    public string RecordingFolder { get; set; } = ScannerMaster.Core.AppPaths.DefaultRecordingFolder;
+
+    /// <summary>Last window position and size (restored only if still on a connected screen).</summary>
+    public WindowPlacement? Window { get; set; }
+
+    // Phase 2/3 single-scanner fields, read once and moved into Scanners[0].
+    public string? SerialPort { get; set; }
+    public bool? UseNetwork { get; set; }
+    public string? Host { get; set; }
+    public int? PushIntervalMs { get; set; }
+    public string? AudioSource { get; set; }
+    public bool? RecordCalls { get; set; }
+    public bool? MonitorAudio { get; set; }
+
+    private static string FilePath => ScannerMaster.Core.AppPaths.SettingsFile;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly object _saveLock = new();
+
+    public static AppSettings Load()
+    {
+        AppSettings s;
+        try
+        {
+            s = File.Exists(FilePath)
+                ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new AppSettings()
+                : new AppSettings();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            s = new AppSettings();
+        }
+        s.Migrate();
+        return s;
+    }
+
+    private void Migrate()
+    {
+        if (Scanners.Count == 0)
+        {
+            Scanners.Add(new ScannerSettings
+            {
+                Name = "SDS200", // Phase 3 logged calls under the model name
+
+                SerialPort = SerialPort,
+                UseNetwork = UseNetwork ?? false,
+                Host = Host ?? "",
+                PushIntervalMs = PushIntervalMs ?? 500,
+                AudioSource = AudioSource ?? "none",
+                RecordCalls = RecordCalls ?? true,
+                MonitorAudio = MonitorAudio ?? false,
+            });
+        }
+        SerialPort = Host = AudioSource = null;
+        UseNetwork = RecordCalls = MonitorAudio = null;
+        PushIntervalMs = null;
+    }
+
+    public void Save()
+    {
+        lock (_saveLock)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not fatal: settings just won't persist.
+            }
+        }
+    }
+}

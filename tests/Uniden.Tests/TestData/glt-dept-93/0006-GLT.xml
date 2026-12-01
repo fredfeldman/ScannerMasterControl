@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="2469" TGroupId="0" Name="Fort Worth Police Northwest (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2499" TGroupId="0" Name="Fort Worth Police South (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2529" TGroupId="0" Name="Fort Worth Police Training (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2563" TGroupId="0" Name="Fort Worth Police Training Backup (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2597" TGroupId="0" Name="Fort Worth Police West (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2627" TGroupId="0" Name="Fort Worth Services (Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2717" TGroupId="0" Name="Fort Worth Services (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2815" TGroupId="0" Name="Grand Prairie" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2855" TGroupId="0" Name="Haslet (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2885" TGroupId="0" Name="Hurst" Avoid="Off" Q_Key="0" />
+  <DEPT Index="2899" TGroupId="0" Name="Hutchins" Avoid="Off" Q_Key="0" />
+  <Footer No="6" EOT="0"/>
+</GLT>

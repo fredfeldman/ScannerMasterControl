@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="219" TGroupId="0" Name="Arlington Events" Avoid="Off" Q_Key="0" />
+  <DEPT Index="285" TGroupId="0" Name="Arlington Fire" Avoid="Off" Q_Key="0" />
+  <DEPT Index="307" TGroupId="0" Name="Arlington Police" Avoid="Off" Q_Key="0" />
+  <DEPT Index="331" TGroupId="0" Name="Arlington Services" Avoid="Off" Q_Key="0" />
+  <DEPT Index="343" TGroupId="0" Name="Azle" Avoid="Off" Q_Key="0" />
+  <DEPT Index="355" TGroupId="0" Name="Benbrook" Avoid="Off" Q_Key="0" />
+  <DEPT Index="363" TGroupId="0" Name="Blue Mound" Avoid="Off" Q_Key="0" />
+  <DEPT Index="371" TGroupId="0" Name="Briar-Reno Fire Department" Avoid="Off" Q_Key="0" />
+  <DEPT Index="375" TGroupId="0" Name="Burleson" Avoid="Off" Q_Key="0" />
+  <DEPT Index="423" TGroupId="0" Name="Cletran - City/County Transportation (CCT)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="427" TGroupId="0" Name="Cockrell Hill" Avoid="Off" Q_Key="0" />
+  <DEPT Index="437" TGroupId="0" Name="Combined Dispatch  (Layer 2)" Avoid="Off" Q_Key="0" />
+  <Footer No="1" EOT="0"/>
+</GLT>

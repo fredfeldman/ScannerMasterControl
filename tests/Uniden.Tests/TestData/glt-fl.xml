@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <FL Index="4294967295" Name="Full Database" Monitor="Off" Q_Key="None" N_Tag="None" />
+  <FL Index="4261412864" Name="Search with Scan" Monitor="Off" Q_Key="None" N_Tag="None" />
+  <FL Index="0" Name="Dallas County Trunked" Monitor="Off" Q_Key="None" N_Tag="0" />
+  <FL Index="2" Name="Public Safety - DallasCollin" Monitor="Off" Q_Key="None" N_Tag="0" />
+  <FL Index="4" Name="Air2" Monitor="Off" Q_Key="None" N_Tag="0" />
+  <FL Index="6" Name="Air" Monitor="Off" Q_Key="None" N_Tag="0" />
+  <FL Index="8" Name="Dallas PD" Monitor="Off" Q_Key="None" N_Tag="0" />
+  <FL Index="10" Name="Allen PoliceFire" Monitor="On" Q_Key="None" N_Tag="0" />
+  <FL Index="12" Name="Collin P25" Monitor="Off" Q_Key="None" N_Tag="0" />
+  <FL Index="14" Name="NorthTexasTrucked" Monitor="On" Q_Key="None" N_Tag="0" />
+  <FL Index="16" Name="20250717 FRS-GMRS" Monitor="Off" Q_Key="None" N_Tag="0" />
+  <FL Index="18" Name="FRS-GMRS" Monitor="On" Q_Key="None" N_Tag="0" />
+  <Footer No="1" EOT="1"/>
+</GLT>

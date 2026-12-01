@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+*.user
+# Probe captures include GPS location (LCR) and personal list names.
+captures/
+dist/

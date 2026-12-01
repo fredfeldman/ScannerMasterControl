@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <SITE Index="189" SiteId="0" Name="Ellis County" Avoid="Off" Q_Key="None" />
+  <SITE Index="197" SiteId="0" Name="Hurst" Avoid="Off" Q_Key="None" />
+  <SITE Index="204" SiteId="0" Name="Terrell" Avoid="Off" Q_Key="None" />
+  <SITE Index="209" SiteId="0" Name="Lake Tawakoni" Avoid="Off" Q_Key="None" />
+  <SITE Index="214" SiteId="0" Name="Lake Fork" Avoid="Off" Q_Key="None" />
+  <Footer No="2" EOT="1"/>
+</GLT>

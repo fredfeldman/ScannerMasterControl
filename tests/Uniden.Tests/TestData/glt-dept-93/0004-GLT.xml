@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="1603" TGroupId="0" Name="Ellis County - Ennis" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1619" TGroupId="0" Name="Ellis County - Ferris" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1631" TGroupId="0" Name="Ellis County - Glenn Heights" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1637" TGroupId="0" Name="Ellis County - Midlothian" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1653" TGroupId="0" Name="Ellis County - Red Oak" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1663" TGroupId="0" Name="Ellis County - Waxahachie" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1683" TGroupId="0" Name="Everman (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1691" TGroupId="0" Name="Forest Hill (Backup Layer 1)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1757" TGroupId="0" Name="Forest Hill (Primary Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1821" TGroupId="0" Name="Fort Worth Area Hospital" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1855" TGroupId="0" Name="Fort Worth Emergency Operations" Avoid="Off" Q_Key="0" />
+  <Footer No="4" EOT="0"/>
+</GLT>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="4017" TGroupId="0" Name="Tarrant County Fire Alarm" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4041" TGroupId="0" Name="Tarrant County Higher Education" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4059" TGroupId="0" Name="Tarrant County Sheriff (Layer 2)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4111" TGroupId="0" Name="Texas Department of Public Safety" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4121" TGroupId="0" Name="TMS Interop (Site 1-6)" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4155" TGroupId="0" Name="Trinity Metro" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4191" TGroupId="0" Name="University of Texas; Arlington" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4197" TGroupId="0" Name="Westover Hills" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4203" TGroupId="0" Name="Westworth" Avoid="Off" Q_Key="0" />
+  <DEPT Index="4215" TGroupId="0" Name="White Settlement" Avoid="Off" Q_Key="0" />
+  <Footer No="9" EOT="1"/>
+</GLT>

@@ -1,0 +1,13 @@
+<Project>
+  <!-- Shared by every project in the solution. Bump Version for each release. -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Product>Scanner Master Control</Product>
+    <Company>Scanner Master Control</Company>
+    <Copyright>Copyright © 2026</Copyright>
+    <Description>PC control, logging and audio for Uniden SDS100 / SDS200 scanners.</Description>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

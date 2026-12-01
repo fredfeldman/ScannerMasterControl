@@ -1,0 +1,111 @@
+<img src="docs/icon.png" width="64" align="right" alt="" />
+
+# Scanner Master Control
+
+A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** scanners from your PC, including several scanners at once.
+
+![Overview with two scanners side by side](docs/app-phase4-overview.jpg)
+
+## Features
+
+- **Live display:** mirrors the scanner's screen (system, department, channel, talkgroup, unit ID, frequency, site, signal and RSSI) with an RX light while audio is open.
+- **Remote control:** keypad, soft keys, knob, volume and squelch, plus a raw command console.
+- **Call log:** every transmission is saved to a local database with talkgroup, unit, duration and signal. You can search it and export it to CSV.
+- **Audio:** the SDS200 network stream or any PC line-in. Recordings are saved one WAV per call and can be played back from the log.
+- **Favorites browser:** explore the scanner's favorites lists, systems, departments, sites, talkgroups and frequencies, read live from the scanner.
+- **Multiple scanners:** an Overview tab with a live tile for each scanner and a combined call log.
+- **Robust connection:** it reconnects automatically after a USB unplug or network drop, and releases the scanner cleanly when you close it.
+
+## Getting started
+
+1. Download `ScannerMasterControl-1.0.0-win-x64.zip` and unzip it anywhere. Nothing needs installing (64-bit Windows 10/11).
+2. Connect the scanner by USB. On the scanner's USB prompt, choose **Serial Port** (not *Mass Storage*).
+   - For an SDS200 on your network, choose **Network** and press **Find**, or type its IP address.
+3. Run `ScannerMasterControl.exe`. The Uniden COM port is picked automatically. Press **Connect**.
+
+![Scanner tab](docs/app-phase3.jpg)
+
+### Scanner tabs
+
+| Area | What it does |
+|---|---|
+| Connection bar | Name, USB or Network, COM port, SDS200 IP (**Find** searches your LAN), status update interval |
+| Audio bar | Audio source, **Record calls**, **Listen** through the PC speakers, recordings folder |
+| Display | Live mirror of the scanner. Badges show HOLD, AVOID, REC, ATT and KEY LOCK |
+| Keys | Click = press, right-click = long press |
+| Call log | This scanner's calls. Filter by channel, department, system, TGID, unit or service. **Export CSV…** writes everything that matches. ▶ plays a recording |
+| Lists | **Load favorites lists**, then expand nodes to load systems, departments, sites, talkgroups and frequencies. Shows favorites quick keys |
+| Console | Send any command (e.g. `MDL`, `GLT,SYS,14`) and see every reply |
+
+**Overview** shows every scanner at a glance and all calls combined. **Add scanner** creates another tab, and the × on a tab removes that scanner. Its logged calls are kept.
+
+### Audio
+
+- **SDS200 network stream (RTSP):** `rtsp://<ip>:554/au:scanner.au`. It needs the SDS200 on your network and nothing else streaming from it (such as ProScan or VLC).
+- **Line in:** any Windows recording device. Cable the scanner's speaker/line out to the PC. This works for the SDS100 too.
+- **Record calls** writes `yyyy-MM-dd\HHmmss_<channel>_TG<tgid>.wav`, including 0.75 s of audio from just before the call was detected.
+
+### Where your data lives
+
+| | Normal | Portable mode |
+|---|---|---|
+| Settings | `%AppData%\ScannerMasterControl\settings.json` | `data\settings.json` |
+| Call log | `%LocalAppData%\ScannerMasterControl\calls.db` | `data\calls.db` |
+| Logs | `%LocalAppData%\ScannerMasterControl\logs\` | `data\logs\` |
+| Recordings | `Music\ScannerMasterControl\` | `data\recordings\` |
+
+**Portable mode:** rename `portable.txt.example` to `portable.txt` next to the exe. Everything is then kept in a `data` folder beside it, which suits a USB stick.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| No COM port / "no reply to MDL" | On the scanner's USB prompt choose **Serial Port**. Mass Storage mode has no remote control. |
+| "COM6 is in use by another program" | Close ProScan, Sentinel or any terminal using the port. Only one program can open it at a time. |
+| Network: Find shows nothing | The PC and the SDS200 must be on the same subnet. Check the IP on the scanner (Menu › Settings › Network). |
+| "refused the RTSP connection" | Another client may be streaming, or the scanner's audio server is stuck. Close other clients, or unplug the scanner's power for a few seconds. |
+| Something went wrong | The app keeps running and saves a `crash-*.log` in the logs folder. Daily `app-*.log` files record connections and errors (14 days are kept). |
+
+## smc-probe (diagnostics)
+
+`smc-probe.exe` is a command-line tool for testing and capturing scanner traffic. Run `smc-probe help` for every option.
+
+| Command | Purpose |
+|---|---|
+| `smc-probe ports` | List COM ports and mark the Uniden ones |
+| `smc-probe discover` | Find SDS200s on the network |
+| `smc-probe info --port COM6` | Snapshot of read-only queries, saved to `captures\` |
+| `smc-probe monitor --port COM6 --duration 120` | Record the live status stream |
+| `smc-probe soak --port COM6` | Long-running connection test with a call log; try unplugging USB |
+| `smc-probe audio --host <ip>` | Record 10 s of the SDS200 network audio to a WAV |
+| `smc-probe send --port COM6 MDL "GLT,FL" --listen 5` | Send commands and print replies |
+| `smc-probe simulate` | A fake SDS200 on `127.0.0.1` for trying the app without hardware |
+
+`--host <ip>` works in place of `--port` for the SDS200 over the network. The `captures\` output includes GPS position and your list names, so keep it private.
+
+## Status and known limits
+
+The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network. The following are **not yet confirmed on hardware**:
+- SDS200 network audio. The scanner tested refused RTSP after its first connection; the client is tested against a simulated server.
+- Line-in recording on real scanner audio.
+- An SDS100.
+- Key codes other than Func.
+- Switching favorites quick keys from the app.
+
+There is no hold, avoid or jump action in the favorites browser yet. See [CHANGELOG.md](CHANGELOG.md) and [DESIGN.md](DESIGN.md).
+
+## Building from source
+
+Requires the .NET 10 SDK on Windows.
+
+```powershell
+dotnet build
+```
+```powershell
+dotnet test
+```
+```powershell
+.\build\publish.ps1
+```
+
+`publish.ps1` runs the tests, then builds both programs as self-contained single-file executables and writes `dist\ScannerMasterControl-<version>-win-x64.zip`. The version is set in `Directory.Build.props`.

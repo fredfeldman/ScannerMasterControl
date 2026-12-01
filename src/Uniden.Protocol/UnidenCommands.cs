@@ -1,0 +1,83 @@
+using System.Globalization;
+
+namespace Uniden.Protocol;
+
+/// <summary>Key press modes for KEY.</summary>
+public enum KeyMode
+{
+    Press,   // P
+    Long,    // L
+    Hold,    // H (press and hold until Release)
+    Release, // R
+}
+
+/// <summary>
+/// Builders for command lines (without the trailing CR). Commands with arguments that have
+/// not been confirmed on hardware are marked [verify]; check them with smc-probe before relying on them.
+/// </summary>
+public static class UnidenCommands
+{
+    public const string Model = "MDL";
+    public const string Version = "VER";
+    public const string GetScannerInfo = "GSI";
+    public const string StopPush = "PSI,0";
+    public const string GetVolume = "VOL";
+    public const string GetSquelch = "SQL";
+    public const string GetPower = "PWR";
+    public const string GetDateTime = "DTM";
+    public const string GetLocation = "LCR";
+    public const string GetFavoritesQuickKeys = "FQK";
+
+    /// <summary>
+    /// Sets all 100 favorites quick key states at once (FQK,s0,...,s99). Keys that are NotAssigned
+    /// are sent as 0 and left alone by the scanner. [verify] on a scanner that has quick keys assigned.
+    /// </summary>
+    public static string SetFavoritesQuickKeys(IReadOnlyList<QuickKeyState> states)
+    {
+        if (states.Count != 100) throw new ArgumentException("Exactly 100 quick key states are required.", nameof(states));
+        return "FQK," + string.Join(',', states.Select(s => ((int)s).ToString(CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>Start PSI pushes every <paramref name="intervalMs"/> ms (0 stops). Confirmed: replies "PSI,OK".</summary>
+    public static string PushScannerInfo(int intervalMs)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(intervalMs);
+        return string.Create(CultureInfo.InvariantCulture, $"PSI,{intervalMs}");
+    }
+
+    /// <summary>GLT,&lt;type&gt;[,args]. Confirmed for FL; others [verify].</summary>
+    public static string GetList(GltListType type, params uint[] indexes) =>
+        indexes.Length == 0
+            ? $"GLT,{GltReply.Code(type)}"
+            : $"GLT,{GltReply.Code(type)},{string.Join(',', indexes.Select(i => i.ToString(CultureInfo.InvariantCulture)))}";
+
+    /// <summary>Sets volume. Range [verify] (SDS200 shows VOL=5 of an unconfirmed maximum).</summary>
+    public static string SetVolume(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(level);
+        return string.Create(CultureInfo.InvariantCulture, $"VOL,{level}");
+    }
+
+    /// <summary>Sets squelch. Range [verify].</summary>
+    public static string SetSquelch(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(level);
+        return string.Create(CultureInfo.InvariantCulture, $"SQL,{level}");
+    }
+
+    /// <summary>KEY,&lt;code&gt;,&lt;mode&gt;. Key codes are firmware-defined [verify].</summary>
+    public static string Key(string code, KeyMode mode = KeyMode.Press)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        if (code.Contains(',') || code.Contains('\r')) throw new ArgumentException("Invalid key code.", nameof(code));
+        var m = mode switch
+        {
+            KeyMode.Press => "P",
+            KeyMode.Long => "L",
+            KeyMode.Hold => "H",
+            KeyMode.Release => "R",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+        };
+        return $"KEY,{code},{m}";
+    }
+}

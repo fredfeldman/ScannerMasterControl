@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <SYS Index="4223" CountyId="0" Name="GMRS" Avoid="Off" Type="Conventional" Q_Key="6" N_Tag="6" />
+  <SYS Index="4258" CountyId="0" Name="FRS" Avoid="Off" Type="Conventional" Q_Key="None" N_Tag="None" />
+  <SYS Index="4307" CountyId="0" Name="New System" Avoid="Off" Type="Conventional" Q_Key="None" N_Tag="None" />
+  <Footer No="1" EOT="1"/>
+</GLT>

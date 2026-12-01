@@ -1,0 +1,800 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Win32;
+using ScannerMaster.Core;
+using Uniden.Audio;
+using Uniden.Audio.Rtsp;
+using Uniden.Protocol;
+using Uniden.Session;
+using Uniden.Transport;
+
+namespace ScannerMaster.App.ViewModels;
+
+/// <summary>One entry in the audio source picker.</summary>
+public sealed record AudioOption(string Key, string Label, CaptureDevice? Device = null)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>
+/// One scanner panel: connection, live display mirror, remote keys, volume/squelch, call log
+/// (SQLite) with per-call recordings, audio monitor and a raw command console. Session events
+/// arrive on background threads and are marshalled to the UI dispatcher here.
+/// </summary>
+public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposable
+{
+    private const int MaxConsoleLines = 1000;
+    private const int MaxListedCalls = 500;
+    private static readonly TimeSpan UserEditGrace = TimeSpan.FromSeconds(2);
+
+    private readonly Dispatcher _ui;
+    private readonly AppSettings _app;
+    private readonly ScannerSettings _settings;
+    private readonly CallLog _log;
+    private readonly CallTracker _tracker = new();
+    private readonly AudioController _audio = new();
+    private readonly ClipPlayer _player = new();
+    private ScannerSession? _session;
+    private RecentCall? _liveCall;
+    private RecentCall? _playing;
+    private bool _applyingStatus;
+    private DateTime _lastUserLevelChange = DateTime.MinValue;
+
+    public ScannerViewModel(ScannerSettings settings, AppSettings app, CallLog log, Dispatcher ui)
+    {
+        _settings = settings;
+        _app = app;
+        _log = log;
+        _ui = ui;
+        _name = settings.Name;
+        _useNetwork = settings.UseNetwork;
+        _host = settings.Host;
+        _pushIntervalMs = settings.PushIntervalMs;
+        _recordCalls = settings.RecordCalls;
+        _listenAudio = settings.MonitorAudio;
+        _recordingFolder = app.RecordingFolder;
+
+        _tracker.CallStarted += OnCallStarted;
+        _tracker.CallUpdated += c => _liveCall?.Apply(c);
+        _tracker.CallEnded += OnCallEnded;
+        _audio.StatusChanged += s => AudioStatus = s;
+        _player.Finished += () => Post(() =>
+        {
+            if (_playing is not null) _playing.IsPlaying = false;
+            _playing = null;
+        });
+
+        RefreshPorts();
+        RefreshAudioOptions();
+        ReloadCalls();
+    }
+
+    public ScannerSettings Settings => _settings;
+
+    /// <summary>Accessible name of the tab.</summary>
+    public override string ToString() => Name;
+
+    /// <summary>Tab title; also the scanner name stored with each logged call.</summary>
+    [ObservableProperty] private string _name;
+
+    partial void OnNameChanged(string value)
+    {
+        var trimmed = value.Trim();
+        if (trimmed.Length == 0) return;
+        _settings.Name = trimmed;
+        _app.Save();
+        ReloadCalls();
+    }
+
+    /// <summary>Raised after a finished call is written to the log.</summary>
+    public event Action<ScannerViewModel, CallRecord, string?>? CallLogged;
+
+    // ------------------------------------------------------------------ connection
+
+    public ObservableCollection<SerialPortInfo> Ports { get; } = [];
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
+    private SerialPortInfo? _selectedPort;
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(UseUsb))]
+    private bool _useNetwork;
+
+    public bool UseUsb
+    {
+        get => !UseNetwork;
+        set => UseNetwork = !value;
+    }
+
+    /// <summary>Connection fields are editable only while no session exists.</summary>
+    public bool CanEditConnection => _session is null;
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(FindScannerCommand))]
+    private string _host = "";
+
+    [ObservableProperty]
+    private int _pushIntervalMs = 500;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsConnected), nameof(IsActive), nameof(StateText))]
+    [NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(DisconnectCommand), nameof(SendConsoleCommand), nameof(KeyCommand), nameof(LongKeyCommand), nameof(LoadListsCommand), nameof(RefreshQuickKeysCommand))]
+    private ConnectionState _state = ConnectionState.Disconnected;
+
+    public bool IsConnected => State == ConnectionState.Connected;
+
+    /// <summary>A session exists (connected or trying to).</summary>
+    public bool IsActive => _session is not null;
+
+    public string StateText => State switch
+    {
+        ConnectionState.Connected => "Connected",
+        ConnectionState.Connecting => "Connecting…",
+        ConnectionState.Reconnecting => "Reconnecting…",
+        _ => "Disconnected",
+    };
+
+    [ObservableProperty] private string _identityText = "";
+    [ObservableProperty] private string _statusMessage = "Choose a port and connect. Scanner USB mode must be \"Serial Port\".";
+
+    [RelayCommand]
+    private void RefreshPorts()
+    {
+        var current = SelectedPort?.PortName ?? _settings.SerialPort;
+        Ports.Clear();
+        foreach (var p in SerialPortDiscovery.List()) Ports.Add(p);
+        SelectedPort = Ports.FirstOrDefault(p => p.PortName == current)
+                       ?? Ports.FirstOrDefault(p => p.IsUniden)
+                       ?? Ports.FirstOrDefault();
+    }
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(FindScannerCommand))]
+    private bool _isSearching;
+
+    private bool CanFindScanner() => !IsSearching && _session is null;
+
+    /// <summary>Sweeps local subnets for an SDS200 and fills in its IP.</summary>
+    [RelayCommand(CanExecute = nameof(CanFindScanner))]
+    private async Task FindScannerAsync()
+    {
+        IsSearching = true;
+        StatusMessage = "Searching the local network for SDS200s…";
+        try
+        {
+            var found = await NetworkDiscovery.FindAsync(TimeSpan.FromSeconds(2));
+            if (found.Count == 0)
+            {
+                StatusMessage = "No SDS200 answered. Check it is on the same subnet (scanner Menu > Settings > Network).";
+                return;
+            }
+            Host = found[0].Address.ToString();
+            StatusMessage = $"Found {string.Join(", ", found.Select(f => $"{f.Model} at {f.Address}"))}.";
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or IOException)
+        {
+            StatusMessage = $"Search failed: {ex.Message}";
+        }
+        finally
+        {
+            IsSearching = false;
+        }
+    }
+
+    private bool CanConnect() =>
+        _session is null && (UseNetwork ? !string.IsNullOrWhiteSpace(Host) : SelectedPort is not null);
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private async Task ConnectAsync()
+    {
+        var session = UseNetwork
+            ? ScannerSession.Network(Host.Trim())
+            : ScannerSession.Serial(SelectedPort!.PortName);
+
+        session.StateChanged += s => Post(() => OnStateChanged(session, s));
+        session.StatusReceived += info => Post(() => ApplyStatus(info));
+        session.FrameReceived += f => Post(() => OnFrame(f));
+        session.LineSent += (_, line) => Post(() => AppendConsole($">> {line}"));
+
+        _session = session;
+        NotifySessionChanged();
+        SaveSettings();
+
+        await session.SetPushIntervalAsync(_settings.PushIntervalMs);
+        session.Start();
+        StatusMessage = $"Connecting to {(UseNetwork ? Host : SelectedPort!.PortName)}…";
+        StartAudio();
+    }
+
+    private bool CanDisconnect() => _session is not null;
+
+    [RelayCommand(CanExecute = nameof(CanDisconnect))]
+    private async Task DisconnectAsync()
+    {
+        var session = _session;
+        if (session is null) return;
+        _session = null;
+        await session.StopAsync();
+        await session.DisposeAsync();
+        _tracker.Flush(DateTimeOffset.UtcNow);
+        await _audio.StopAsync();
+        State = ConnectionState.Disconnected;
+        IdentityText = "";
+        ClearDisplay();
+        NotifySessionChanged();
+        StatusMessage = "Disconnected.";
+        AppLog.Info($"[{Name}] Disconnected by user ({session.PushesReceived} status updates, {session.Reconnects} reconnects this session)");
+    }
+
+    private void NotifySessionChanged()
+    {
+        OnPropertyChanged(nameof(IsActive));
+        OnPropertyChanged(nameof(CanEditConnection));
+        ConnectCommand.NotifyCanExecuteChanged();
+        DisconnectCommand.NotifyCanExecuteChanged();
+        FindScannerCommand.NotifyCanExecuteChanged();
+    }
+
+    private void SaveSettings()
+    {
+        _settings.UseNetwork = UseNetwork;
+        _settings.Host = Host.Trim();
+        _settings.SerialPort = SelectedPort?.PortName ?? _settings.SerialPort;
+        _settings.PushIntervalMs = Math.Clamp(PushIntervalMs, 100, 5000);
+        _settings.AudioSource = SelectedAudio?.Key ?? "none";
+        _settings.RecordCalls = RecordCalls;
+        _settings.MonitorAudio = ListenAudio;
+        _app.RecordingFolder = RecordingFolder;
+        _app.Save();
+    }
+
+    private void OnStateChanged(ScannerSession session, ConnectionState s)
+    {
+        if (!ReferenceEquals(session, _session)) return; // late event from a stopped session
+        State = s;
+        var target = UseNetwork ? $"udp://{Host.Trim()}" : SelectedPort?.PortName ?? session.Endpoint;
+        AppLog.Info($"[{Name}] {s} {target}" +
+                    (s == ConnectionState.Connected ? $" ({session.Identity})" : session.LastError is { } err ? $": {err.Message}" : ""));
+        switch (s)
+        {
+            case ConnectionState.Connected:
+                IdentityText = session.Identity?.ToString() ?? "";
+                StatusMessage = $"Connected to {session.Identity} on {session.Endpoint}.";
+                _ = RefreshQuickKeysAsync();
+                break;
+            case ConnectionState.Reconnecting:
+                _tracker.Flush(DateTimeOffset.UtcNow);
+                StatusMessage = $"Connection lost{Reason(session)}. Retrying…";
+                break;
+            case ConnectionState.Connecting when session.LastError is not null:
+                StatusMessage = $"Cannot connect{Reason(session)}. Retrying…";
+                break;
+        }
+    }
+
+    private static string Reason(ScannerSession s) => s.LastError is { } e ? $": {e.Message}" : "";
+
+    // ------------------------------------------------------------------ audio
+
+    public ObservableCollection<AudioOption> AudioOptions { get; } = [];
+
+    [ObservableProperty] private AudioOption? _selectedAudio;
+
+    /// <summary>Write a WAV per call (needs an audio source).</summary>
+    [ObservableProperty] private bool _recordCalls;
+
+    /// <summary>Play the audio source through the PC speakers.</summary>
+    [ObservableProperty] private bool _listenAudio;
+
+    [ObservableProperty] private string _recordingFolder = "";
+
+    [ObservableProperty] private string _audioStatus = "Audio off";
+
+    partial void OnAudioStatusChanged(string value) => AppLog.Info($"[{Name}] {value}");
+
+    [RelayCommand]
+    private void RefreshAudioOptions()
+    {
+        var current = SelectedAudio?.Key ?? _settings.AudioSource;
+        AudioOptions.Clear();
+        AudioOptions.Add(new AudioOption("none", "No audio"));
+        AudioOptions.Add(new AudioOption("network", "SDS200 network stream (RTSP)"));
+        try
+        {
+            foreach (var d in LineInAudioSource.Devices())
+                AudioOptions.Add(new AudioOption($"linein:{d.Name}", $"Line in: {d.Name}", d));
+        }
+        catch (Exception ex)
+        {
+            AudioStatus = $"Cannot list recording devices: {ex.Message}";
+        }
+        SelectedAudio = AudioOptions.FirstOrDefault(o => o.Key == current) ?? AudioOptions[0];
+    }
+
+    partial void OnSelectedAudioChanged(AudioOption? value)
+    {
+        if (_session is null) return;
+        _ = RestartAudioAsync();
+    }
+
+    private async Task RestartAudioAsync()
+    {
+        await _audio.StopAsync();
+        StartAudio();
+        SaveSettings();
+    }
+
+    partial void OnRecordCallsChanged(bool value)
+    {
+        _audio.SetRecording(value, RecordingFolder);
+        _settings.RecordCalls = value;
+        _app.Save();
+    }
+
+    partial void OnListenAudioChanged(bool value)
+    {
+        _audio.SetListening(value);
+        _settings.MonitorAudio = value;
+        _app.Save();
+    }
+
+    private void StartAudio()
+    {
+        var option = SelectedAudio;
+        if (option is null || option.Key == "none")
+        {
+            AudioStatus = "Audio off";
+            return;
+        }
+
+        Func<IAudioSource> factory;
+        if (option.Key == "network")
+        {
+            if (string.IsNullOrWhiteSpace(Host))
+            {
+                AudioStatus = "Network audio needs the SDS200's IP address (Find or type it).";
+                return;
+            }
+            var uri = RtspAudioSource.ScannerUri(Host.Trim());
+            factory = () => new RtspAudioSource(uri);
+        }
+        else if (option.Device is { } device)
+        {
+            factory = () => new LineInAudioSource(device);
+        }
+        else
+        {
+            return;
+        }
+        _audio.Start(factory, RecordingFolder, RecordCalls, ListenAudio);
+    }
+
+    [RelayCommand]
+    private void ChooseRecordingFolder()
+    {
+        var dlg = new OpenFolderDialog { Title = "Folder for call recordings", InitialDirectory = Directory.Exists(RecordingFolder) ? RecordingFolder : null };
+        if (dlg.ShowDialog() != true) return;
+        RecordingFolder = dlg.FolderName;
+        _audio.SetRecording(RecordCalls, RecordingFolder);
+        SaveSettings();
+    }
+
+    [RelayCommand]
+    private void OpenRecordingFolder()
+    {
+        Directory.CreateDirectory(RecordingFolder);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{RecordingFolder}\"") { UseShellExecute = true });
+    }
+
+    // ------------------------------------------------------------------ display mirror
+
+    [ObservableProperty] private string _mode = "";
+    [ObservableProperty] private string _systemName = "";
+    [ObservableProperty] private string _departmentName = "";
+    [ObservableProperty] private string _channelName = "";
+    [ObservableProperty] private string _talkgroupText = "";
+    [ObservableProperty] private string _unitText = "";
+    [ObservableProperty] private string _serviceType = "";
+    [ObservableProperty] private string _frequencyText = "";
+    [ObservableProperty] private string _siteText = "";
+    [ObservableProperty] private string _rssiText = "";
+    [ObservableProperty] private string _overlayText = "";
+    [ObservableProperty] private string _p25Status = "";
+    [ObservableProperty] private string _signalText = "";
+    [ObservableProperty] private bool _isReceiving;
+    [ObservableProperty] private bool _systemHold;
+    [ObservableProperty] private bool _departmentHold;
+    [ObservableProperty] private bool _channelHold;
+    [ObservableProperty] private bool _channelAvoided;
+    [ObservableProperty] private bool _recording;
+    [ObservableProperty] private bool _keyLock;
+    [ObservableProperty] private bool _attenuator;
+    [ObservableProperty] private int _volume;
+    [ObservableProperty] private int _squelch;
+
+    private void ApplyStatus(ScannerInfo info)
+    {
+        if (_session is null) return;
+        _tracker.Observe(info);
+
+        Mode = info.Mode ?? "";
+        SystemName = info.System?.Name ?? "";
+        DepartmentName = info.Department?.Index is null ? "" : info.Department?.Name ?? "";
+        ChannelName = info.ChannelName ?? (info.IsReceiving ? "(unknown channel)" : "Scanning…");
+        TalkgroupText = info.TalkgroupId is { } tg ? $"TGID {tg}" : "";
+        UnitText = info.UnitIdValue is { } uid ? $"UID {uid}" : "";
+        ServiceType = info.ServiceType ?? "";
+        FrequencyText = info.FrequencyHz is { } hz ? $"{hz / 1e6:F5} MHz {info.Modulation}".TrimEnd() : "";
+        SiteText = info.Site?.Name is { } site ? $"Site: {site}" : "";
+        RssiText = info.Rssi is { } r ? $"{r} dBm" : "";
+        P25Status = info.P25Status ?? "";
+        OverlayText = string.Join("  ", info.ViewText);
+        var bars = Math.Clamp(info.SignalBars ?? 0, 0, 5);
+        SignalText = new string('▮', bars) + new string('▯', 5 - bars);
+        IsReceiving = info.IsReceiving;
+
+        SystemHold = info.System?.Hold == true;
+        DepartmentHold = info.Department?.Hold == true;
+        ChannelHold = info.Channel?.Hold == true;
+        ChannelAvoided = info.Channel?.Avoid == true;
+        Recording = info.Recording == true;
+        KeyLock = info.KeyLock == true;
+        Attenuator = info.Attenuator == true;
+
+        // Don't fight the user's slider while their change is in flight.
+        if (DateTime.UtcNow - _lastUserLevelChange > UserEditGrace)
+        {
+            _applyingStatus = true;
+            try
+            {
+                if (info.Volume is { } v) Volume = v;
+                if (info.Squelch is { } s) Squelch = s;
+            }
+            finally
+            {
+                _applyingStatus = false;
+            }
+        }
+    }
+
+    private void ClearDisplay()
+    {
+        Mode = SystemName = DepartmentName = ChannelName = TalkgroupText = UnitText = ServiceType = "";
+        FrequencyText = SiteText = RssiText = OverlayText = P25Status = SignalText = "";
+        IsReceiving = SystemHold = DepartmentHold = ChannelHold = ChannelAvoided = Recording = KeyLock = Attenuator = false;
+    }
+
+    partial void OnVolumeChanged(int value)
+    {
+        if (_applyingStatus) return;
+        _lastUserLevelChange = DateTime.UtcNow;
+        _ = RunCommandAsync(UnidenCommands.SetVolume(value), $"Volume {value}");
+    }
+
+    partial void OnSquelchChanged(int value)
+    {
+        if (_applyingStatus) return;
+        _lastUserLevelChange = DateTime.UtcNow;
+        _ = RunCommandAsync(UnidenCommands.SetSquelch(value), $"Squelch {value}");
+    }
+
+    // ------------------------------------------------------------------ keys
+
+    [RelayCommand(CanExecute = nameof(IsConnected))]
+    private Task KeyAsync(string code) => RunCommandAsync(UnidenCommands.Key(code), $"Key {Describe(code)}");
+
+    [RelayCommand(CanExecute = nameof(IsConnected))]
+    private Task LongKeyAsync(string code) => RunCommandAsync(UnidenCommands.Key(code, KeyMode.Long), $"Long-press {Describe(code)}");
+
+    private static string Describe(string code) => code switch
+    {
+        ScannerKeys.Menu => "Menu",
+        ScannerKeys.Function => "Func",
+        ScannerKeys.Avoid => "Avoid",
+        ScannerKeys.Replay => "Replay",
+        ScannerKeys.System => "System",
+        ScannerKeys.Department => "Department",
+        ScannerKeys.Channel => "Channel",
+        ScannerKeys.Enter => "E/Yes",
+        ScannerKeys.Dot => "./No",
+        ScannerKeys.KnobLeft => "Knob left",
+        ScannerKeys.KnobRight => "Knob right",
+        ScannerKeys.KnobPush => "Knob push",
+        _ => code,
+    };
+
+    private async Task RunCommandAsync(string command, string label)
+    {
+        var session = _session;
+        if (session is null || State != ConnectionState.Connected) return;
+        try
+        {
+            var reply = await session.QueryPlainAsync(command);
+            StatusMessage = $"{label}: {reply.Raw}";
+        }
+        catch (Exception ex) when (ex is ScannerCommandException or TimeoutException or ScannerNotConnectedException)
+        {
+            StatusMessage = $"{label} failed: {ex.Message}";
+            AppLog.Warn($"[{Name}] {command} failed: {ex.Message}");
+        }
+    }
+
+    // ------------------------------------------------------------------ call log
+
+    public ObservableCollection<RecentCall> Calls { get; } = [];
+
+    /// <summary>Text filter over channel/department/system/TGID/unit/service.</summary>
+    [ObservableProperty] private string _callFilter = "";
+
+    [ObservableProperty] private string _callLogSummary = "";
+
+    partial void OnCallFilterChanged(string value) => ReloadCalls();
+
+    private void ReloadCalls()
+    {
+        Calls.Clear();
+        foreach (var lc in _log.Query(CallFilter, MaxListedCalls, scanner: Name))
+            Calls.Add(new RecentCall(lc.Call, lc.AudioPath));
+        if (_liveCall is not null && string.IsNullOrWhiteSpace(CallFilter)) Calls.Insert(0, _liveCall);
+        UpdateSummary();
+    }
+
+    private void UpdateSummary()
+    {
+        var total = _log.Count(Name);
+        CallLogSummary = string.IsNullOrWhiteSpace(CallFilter)
+            ? $"{total} calls logged"
+            : $"{Calls.Count}{(Calls.Count == MaxListedCalls ? "+" : "")} of {total} calls match";
+    }
+
+    private void OnCallStarted(CallRecord call)
+    {
+        var path = _audio.BeginCall(call);
+        _liveCall = new RecentCall(call, path);
+        if (string.IsNullOrWhiteSpace(CallFilter))
+        {
+            Calls.Insert(0, _liveCall);
+            while (Calls.Count > MaxListedCalls) Calls.RemoveAt(Calls.Count - 1);
+        }
+    }
+
+    private void OnCallEnded(CallRecord call)
+    {
+        var path = _audio.EndCall();
+        var live = _liveCall;
+        _liveCall = null;
+        live?.Apply(call, path);
+        try
+        {
+            _log.Add(Name, call, path);
+            CallLogged?.Invoke(this, call, path);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not log call: {ex.Message}";
+            AppLog.Error($"[{Name}] could not log call", ex);
+        }
+        if (!string.IsNullOrWhiteSpace(CallFilter)) ReloadCalls();
+        else UpdateSummary();
+    }
+
+    [RelayCommand]
+    private void PlayCall(RecentCall? call)
+    {
+        if (call?.AudioPath is null) return;
+        if (_playing == call)
+        {
+            _player.Stop();
+            return;
+        }
+        try
+        {
+            _player.Play(call.AudioPath);
+            if (_playing is not null) _playing.IsPlaying = false;
+            _playing = call;
+            call.IsPlaying = true;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Cannot play {Path.GetFileName(call.AudioPath)}: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void ExportCalls()
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export call log",
+            Filter = "CSV file (*.csv)|*.csv",
+            FileName = $"calls-{DateTime.Now:yyyyMMdd-HHmm}.csv",
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            using var w = new StreamWriter(dlg.FileName, false, new UTF8Encoding(true)); // BOM so Excel reads UTF-8
+            var n = CsvExport.Write(w, _log.Query(CallFilter, limit: null, scanner: Name));
+            StatusMessage = $"Exported {n} calls to {dlg.FileName}.";
+        }
+        catch (IOException ex)
+        {
+            StatusMessage = $"Export failed: {ex.Message}";
+        }
+    }
+
+    // ------------------------------------------------------------------ lists & quick keys
+
+    /// <summary>Favorites lists tree, loaded on demand from the scanner (GLT).</summary>
+    public ObservableCollection<ListNode> FavoritesTree { get; } = [];
+
+    [ObservableProperty] private string _listsStatus = "Connect, then load the favorites lists from the scanner.";
+
+    [RelayCommand(CanExecute = nameof(IsConnected))]
+    private async Task LoadListsAsync()
+    {
+        ListsStatus = "Loading favorites lists…";
+        FavoritesTree.Clear();
+        try
+        {
+            var fl = await GetListAsync(GltListType.FavoritesLists);
+            foreach (var item in fl.Items) FavoritesTree.Add(MakeNode(item, parent: null));
+            ListsStatus = $"{fl.Items.Count} favorites lists. Expand a node to load its contents from the scanner.";
+        }
+        catch (Exception ex)
+        {
+            ListsStatus = $"Could not load lists: {ex.Message}";
+        }
+    }
+
+    private async Task<GltReply> GetListAsync(GltListType type, params uint[] indexes)
+    {
+        var session = _session ?? throw new ScannerNotConnectedException("Not connected.");
+        return await session.GetListAsync(type, indexes);
+    }
+
+    private ListNode MakeNode(ScannerElement e, ListNode? parent)
+    {
+        var name = e.Name ?? "(unnamed)";
+        var qk = e.QuickKey is { } q ? $"QK {q}" : null;
+        var avoid = e.Avoid == true ? "avoided" : null;
+        static string Join(params string?[] parts) => string.Join("  ·  ", parts.Where(p => !string.IsNullOrEmpty(p)));
+
+        switch (e.Tag)
+        {
+            case "FL":
+                return new ListNode(name, Join(e["Monitor"] == "On" ? "scanning" : "not scanning", qk), e, "FL",
+                    e.Index is { } fl ? async _ => (await GetListAsync(GltListType.Systems, fl)).Items.Select(c => MakeNode(c, null)).ToList() : null);
+
+            case "SYS":
+            {
+                var trunked = e["Type"]?.Contains("Trunk", StringComparison.OrdinalIgnoreCase) == true;
+                return new ListNode(name, Join(e["Type"], qk, avoid), e, "SYS", e.Index is { } sys
+                    ? async self =>
+                    {
+                        var depts = (await GetListAsync(GltListType.Departments, sys)).Items.Select(c => MakeNode(c, self)).ToList();
+                        if (trunked)
+                            depts.Add(new ListNode("Sites", "", null, null,
+                                async _ => (await GetListAsync(GltListType.Sites, sys)).Items.Select(c => MakeNode(c, self)).ToList()));
+                        return depts;
+                    }
+                    : null) { IsTrunked = trunked };
+            }
+
+            case "DEPT":
+            {
+                var trunked = parent?.IsTrunked ?? true;
+                return new ListNode(name, Join(qk, avoid), e, "DEPT", e.Index is { } dept
+                    ? async _ => (await GetListAsync(trunked ? GltListType.Talkgroups : GltListType.ConventionalFreqs, dept))
+                        .Items.Select(c => MakeNode(c, null)).ToList()
+                    : null);
+            }
+
+            case "TGID":
+                return new ListNode(name, Join($"TGID {e["TGID"]}", e["SvcType"], e["AudioType"]?.ToLowerInvariant(), avoid), e, "TGID", null);
+
+            case "CFREQ":
+                var hz = UnidenValues.ParseFrequencyHz(e["Freq"]);
+                return new ListNode(name, Join(hz is { } f ? $"{f / 1e6:F4} MHz" : null, e["Mod"], e["SvcType"], avoid), e, "CFREQ", null);
+
+            case "SITE":
+                return new ListNode(name, Join(avoid), e, "SITE", null);
+
+            default:
+                return new ListNode(name, e.Tag, e, e.Tag, null);
+        }
+    }
+
+    /// <summary>Favorites quick keys that are assigned on the scanner (FQK).</summary>
+    public ObservableCollection<QuickKeyItem> QuickKeys { get; } = [];
+
+    [ObservableProperty] private string _quickKeysStatus = "";
+
+    private IReadOnlyList<QuickKeyState>? _quickKeyStates;
+
+    [RelayCommand(CanExecute = nameof(IsConnected))]
+    private async Task RefreshQuickKeysAsync()
+    {
+        var session = _session;
+        if (session is null) return;
+        try
+        {
+            _quickKeyStates = await session.GetFavoritesQuickKeysAsync();
+            QuickKeys.Clear();
+            for (var i = 0; i < _quickKeyStates.Count; i++)
+                if (_quickKeyStates[i] != QuickKeyState.NotAssigned)
+                    QuickKeys.Add(new QuickKeyItem(i, _quickKeyStates[i] == QuickKeyState.On));
+            QuickKeysStatus = QuickKeys.Count == 0
+                ? "No favorites list has a quick key assigned on this scanner."
+                : "Click a key to switch that favorites list on or off.";
+        }
+        catch (Exception ex) when (ex is ScannerCommandException or TimeoutException or ScannerNotConnectedException)
+        {
+            QuickKeysStatus = $"Could not read quick keys: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleQuickKeyAsync(QuickKeyItem? key)
+    {
+        if (key is null || _quickKeyStates is null || _session is null) return;
+        var states = _quickKeyStates.ToArray();
+        states[key.Number] = states[key.Number] == QuickKeyState.On ? QuickKeyState.Off : QuickKeyState.On;
+        await RunCommandAsync(UnidenCommands.SetFavoritesQuickKeys(states), $"Quick key {key.Number}");
+        await RefreshQuickKeysAsync();
+    }
+
+    // ------------------------------------------------------------------ console
+
+    public ObservableCollection<string> ConsoleLines { get; } = [];
+
+    [ObservableProperty] private string _consoleInput = "";
+
+    /// <summary>PSI pushes arrive twice a second; hide them unless asked.</summary>
+    [ObservableProperty] private bool _showPushes;
+
+    [RelayCommand(CanExecute = nameof(IsConnected))]
+    private async Task SendConsoleAsync()
+    {
+        var line = ConsoleInput.Trim();
+        var session = _session;
+        if (line.Length == 0 || session is null) return;
+        ConsoleInput = "";
+        try
+        {
+            var reply = await session.QueryAsync(line);
+            if (reply.Command is "ERR") StatusMessage = $"{line}: unknown command (ERR)";
+        }
+        catch (Exception ex) when (ex is TimeoutException or ScannerNotConnectedException)
+        {
+            AppendConsole($"!! {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void ClearConsole() => ConsoleLines.Clear();
+
+    private void OnFrame(UnidenFrame f)
+    {
+        if (UnidenLink.IsPush(f) && !ShowPushes) return;
+        AppendConsole(f.IsXml ? $"<< {f.Header}\n{f.Text.TrimEnd()}" : $"<< {f.Text}");
+    }
+
+    private void AppendConsole(string line)
+    {
+        ConsoleLines.Add($"{DateTime.Now:HH:mm:ss.fff} {line}");
+        while (ConsoleLines.Count > MaxConsoleLines) ConsoleLines.RemoveAt(0);
+    }
+
+    // ------------------------------------------------------------------ plumbing
+
+    private void Post(Action action) => _ui.BeginInvoke(action);
+
+    public async ValueTask DisposeAsync()
+    {
+        _player.Dispose();
+        if (_session is not null) await DisconnectAsync();
+        await _audio.DisposeAsync();
+    }
+}

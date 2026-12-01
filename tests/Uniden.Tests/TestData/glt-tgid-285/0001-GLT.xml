@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <TGID Index="287" Tid="0" Name="Arl FD 1" Avoid="Off" TGID="7017" AudioType="DIGITAL" SvcType="Fire Dispatch" N_Tag="None" />
+  <TGID Index="289" Tid="0" Name="Arl FD 2" Avoid="Off" TGID="7018" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <TGID Index="291" Tid="0" Name="Arl FD 3" Avoid="Off" TGID="7019" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <TGID Index="293" Tid="0" Name="Arl FD 4" Avoid="Off" TGID="7020" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <TGID Index="295" Tid="0" Name="Arl FD 5" Avoid="Off" TGID="7021" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <TGID Index="297" Tid="0" Name="Arl FD 6" Avoid="Off" TGID="7022" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <TGID Index="299" Tid="0" Name="Arl FD 7" Avoid="Off" TGID="7023" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <TGID Index="301" Tid="0" Name="Arl FD 8" Avoid="Off" TGID="7024" AudioType="DIGITAL" SvcType="Fire-Tac" N_Tag="None" />
+  <Footer No="1" EOT="0"/>
+</GLT>

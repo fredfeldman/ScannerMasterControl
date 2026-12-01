@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <CFREQ Index="4256" CFreqId="0" Name="462.7125 GMRS" Avoid="Off" Freq=" 462.712500MHz" Mod="Auto" SAS="All" SAL="Off" SvcType="Other" N_Tag="None" />
+  <Footer No="3" EOT="1"/>
+</GLT>

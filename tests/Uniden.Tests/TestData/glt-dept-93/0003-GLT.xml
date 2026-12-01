@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GLT>
+  <DEPT Index="1033" TGroupId="0" Name="Dallas Police Citywide" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1211" TGroupId="0" Name="Dallas Police North Central" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1231" TGroupId="0" Name="Dallas Police North East" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1253" TGroupId="0" Name="Dallas Police North West" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1273" TGroupId="0" Name="Dallas Police South Central" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1293" TGroupId="0" Name="Dallas Police South East" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1313" TGroupId="0" Name="Dallas Police South West" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1333" TGroupId="0" Name="Dallas Services" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1573" TGroupId="0" Name="Dalworthington Gardens" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1577" TGroupId="0" Name="Eagle Mountain" Avoid="Off" Q_Key="0" />
+  <DEPT Index="1581" TGroupId="0" Name="Ellis County" Avoid="Off" Q_Key="0" />
+  <Footer No="3" EOT="0"/>
+</GLT>
