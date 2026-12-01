@@ -6,6 +6,11 @@ namespace ScannerMaster.App;
 /// <summary>One scanner's connection and audio preferences.</summary>
 public sealed class ScannerSettings
 {
+    /// <summary>Stable identifier (web remote URLs, selection); never shown.</summary>
+    public string Id { get; set; } = NewId();
+
+    internal static string NewId() => Guid.NewGuid().ToString("N")[..10];
+
     /// <summary>Tab title, and the scanner name stored with each logged call.</summary>
     public string Name { get; set; } = "Scanner";
     public string? SerialPort { get; set; }
@@ -17,6 +22,14 @@ public sealed class ScannerSettings
     public string AudioSource { get; set; } = "none";
     public bool RecordCalls { get; set; } = true;
     public bool MonitorAudio { get; set; }
+}
+
+/// <summary>Web remote access. Off by default; the access code is generated on first use.</summary>
+public sealed class RemoteSettings
+{
+    public bool Enabled { get; set; }
+    public int Port { get; set; } = ScannerMaster.Remote.RemoteServer.DefaultPort;
+    public string AccessCode { get; set; } = "";
 }
 
 public sealed class WindowPlacement
@@ -37,6 +50,8 @@ public sealed class AppSettings
 
     /// <summary>Last window position and size (restored only if still on a connected screen).</summary>
     public WindowPlacement? Window { get; set; }
+
+    public RemoteSettings Remote { get; set; } = new();
 
     // Phase 2/3 single-scanner fields, read once and moved into Scanners[0].
     public string? SerialPort { get; set; }
@@ -91,6 +106,13 @@ public sealed class AppSettings
                 MonitorAudio = MonitorAudio ?? false,
             });
         }
+        // Profiles saved before IDs existed, or hand-edited duplicates.
+        var seen = new HashSet<string>();
+        foreach (var s in Scanners)
+            if (string.IsNullOrWhiteSpace(s.Id) || !seen.Add(s.Id)) { s.Id = ScannerSettings.NewId(); seen.Add(s.Id); }
+        if (string.IsNullOrWhiteSpace(Remote.AccessCode)) Remote.AccessCode = ScannerMaster.Remote.RemoteAuth.NewAccessCode();
+        if (Remote.Port is < 1 or > 65535) Remote.Port = ScannerMaster.Remote.RemoteServer.DefaultPort;
+
         SerialPort = Host = AudioSource = null;
         UseNetwork = RecordCalls = MonitorAudio = null;
         PushIntervalMs = null;

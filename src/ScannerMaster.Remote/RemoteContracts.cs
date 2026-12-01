@@ -1,0 +1,78 @@
+namespace ScannerMaster.Remote;
+
+/// <summary>One scanner as shown in the web UI. Strings are display-ready ("" when unknown).</summary>
+public sealed record RemoteScanner(
+    string Id,
+    string Name,
+    string State,
+    string Identity,
+    bool IsConnected,
+    bool IsReceiving,
+    string Mode,
+    string System,
+    string Department,
+    string Channel,
+    string Talkgroup,
+    string Unit,
+    string Service,
+    string Frequency,
+    string Site,
+    string Rssi,
+    int SignalBars,
+    string P25Status,
+    string Overlay,
+    int Volume,
+    int Squelch,
+    bool SystemHold,
+    bool DepartmentHold,
+    bool ChannelHold,
+    bool ChannelAvoided,
+    bool Recording,
+    string AudioStatus);
+
+/// <summary>One logged call.</summary>
+public sealed record RemoteCall(
+    long Id,
+    string Scanner,
+    DateTimeOffset Start,
+    double? Seconds,
+    string Channel,
+    string Talkgroup,
+    string Unit,
+    string Department,
+    string Service,
+    int? Rssi,
+    bool HasAudio);
+
+public sealed record RemoteResult(bool Ok, string Message)
+{
+    public static RemoteResult Success(string message = "OK") => new(true, message);
+    public static RemoteResult Fail(string message) => new(false, message);
+}
+
+/// <summary>
+/// What the web server needs from the app. The app implements it on top of its view models,
+/// marshalling to the UI thread as needed; every member must be safe to call from any thread.
+/// </summary>
+public interface IRemoteBackend
+{
+    Task<IReadOnlyList<RemoteScanner>> GetScannersAsync();
+
+    /// <summary>Presses a key (codes from Uniden.Protocol.ScannerKeys, digits 0-9).</summary>
+    Task<RemoteResult> PressKeyAsync(string scannerId, string key, bool longPress);
+
+    /// <summary>Sets "volume" or "squelch".</summary>
+    Task<RemoteResult> SetLevelAsync(string scannerId, string kind, int value);
+
+    /// <summary>Newest first. <paramref name="scanner"/> null = all scanners.</summary>
+    IReadOnlyList<RemoteCall> GetCalls(string? scanner, string? filter, int limit);
+
+    /// <summary>The WAV recorded for a call, or null.</summary>
+    string? GetRecordingPath(long callId);
+
+    /// <summary>Raised (any thread) when any scanner's state changes. May fire very often.</summary>
+    event Action? ScannersChanged;
+
+    /// <summary>Raised (any thread) after a call is written to the log.</summary>
+    event Action<RemoteCall>? CallLogged;
+}

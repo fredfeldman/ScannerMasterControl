@@ -19,10 +19,12 @@
     <ProjectReference Include="..\Uniden.Transport\Uniden.Transport.csproj" />
     <ProjectReference Include="..\ScannerMaster.Core\ScannerMaster.Core.csproj" />
     <ProjectReference Include="..\Uniden.Audio\Uniden.Audio.csproj" />
+    <ProjectReference Include="..\ScannerMaster.Remote\ScannerMaster.Remote.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
 </Project>

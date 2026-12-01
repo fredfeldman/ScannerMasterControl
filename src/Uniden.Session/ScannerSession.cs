@@ -93,6 +93,12 @@ public sealed class ScannerSession : IAsyncDisposable
     /// <summary>Every line sent.</summary>
     public event Action<DateTimeOffset, string>? LineSent;
 
+    /// <summary>
+    /// A connection attempt or a live connection failed (the session retries on its own). Raised for
+    /// every failure, including repeated ones while the state stays Connecting/Reconnecting.
+    /// </summary>
+    public event Action<Exception>? ConnectionFailed;
+
     // ------------------------------------------------------------------ lifecycle
 
     /// <summary>Starts the connection supervisor. Returns immediately; see <see cref="WaitConnectedAsync"/>.</summary>
@@ -276,6 +282,7 @@ public sealed class ScannerSession : IAsyncDisposable
             catch (Exception ex)
             {
                 LastError = ex;
+                ConnectionFailed?.Invoke(ex);
             }
             finally
             {
@@ -307,7 +314,9 @@ public sealed class ScannerSession : IAsyncDisposable
     private async Task<ScannerIdentity> IdentifyAsync(UnidenLink link, CancellationToken ct)
     {
         var mdl = await link.QueryAsync(UnidenCommands.Model, _options.QueryTimeout, ct).ConfigureAwait(false)
-                  ?? throw new TimeoutException($"{link.Description}: no reply to MDL. Is the scanner in Serial Port USB mode?");
+                  ?? throw new TimeoutException($"{link.Description}: no reply to MDL. " + (link.Description.StartsWith("udp://", StringComparison.Ordinal)
+                         ? "Check the IP address and that the scanner is on and connected to the network."
+                         : "Is the scanner in Serial Port USB mode?"));
         var ver = await link.QueryAsync(UnidenCommands.Version, _options.QueryTimeout, ct).ConfigureAwait(false)
                   ?? throw new TimeoutException($"{link.Description}: no reply to VER.");
         return new ScannerIdentity(Replies.Model(PlainReply.Parse(mdl.Text)), Replies.Version(PlainReply.Parse(ver.Text)));

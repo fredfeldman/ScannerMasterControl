@@ -1,0 +1,102 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.IO;
+using System.Windows.Threading;
+using ScannerMaster.App.ViewModels;
+using ScannerMaster.Core;
+using ScannerMaster.Remote;
+using Uniden.Session;
+
+namespace ScannerMaster.App;
+
+/// <summary>
+/// Implements the web server's backend on top of the app's view models. Reads and commands
+/// run on the UI thread; change notifications fire from it and the server coalesces them.
+/// </summary>
+public sealed class RemoteBridge : IRemoteBackend, IDisposable
+{
+    private readonly MainViewModel _main;
+    private readonly CallLog _log;
+    private readonly Dispatcher _ui;
+    private readonly HashSet<ScannerViewModel> _hooked = [];
+
+    public RemoteBridge(MainViewModel main, CallLog log, Dispatcher ui)
+    {
+        _main = main;
+        _log = log;
+        _ui = ui;
+        _main.Scanners.CollectionChanged += OnScannersCollectionChanged;
+        foreach (var s in _main.Scanners) Hook(s);
+    }
+
+    public event Action? ScannersChanged;
+    public event Action<RemoteCall>? CallLogged;
+
+    public Task<IReadOnlyList<RemoteScanner>> GetScannersAsync() =>
+        _ui.InvokeAsync<IReadOnlyList<RemoteScanner>>(() => _main.Scanners.Select(ToRemote).ToList()).Task;
+
+    public Task<RemoteResult> PressKeyAsync(string scannerId, string key, bool longPress) =>
+        RunAsync(scannerId, vm => vm.RemoteKeyAsync(key, longPress));
+
+    public Task<RemoteResult> SetLevelAsync(string scannerId, string kind, int value) =>
+        RunAsync(scannerId, vm => vm.RemoteLevelAsync(kind, value));
+
+    public IReadOnlyList<RemoteCall> GetCalls(string? scanner, string? filter, int limit) =>
+        _log.Query(filter, limit, scanner: scanner).Select(c => ToRemote(c.Id, c.Scanner, c.Call, c.AudioPath)).ToList();
+
+    public string? GetRecordingPath(long callId) => _log.Get(callId)?.AudioPath;
+
+    private async Task<RemoteResult> RunAsync(string scannerId, Func<ScannerViewModel, Task<(bool Ok, string Message)>> action)
+    {
+        var task = await _ui.InvokeAsync(() =>
+        {
+            var vm = _main.Scanners.FirstOrDefault(s => s.Settings.Id == scannerId);
+            return vm is null ? Task.FromResult((false, "No such scanner.")) : action(vm);
+        });
+        var (ok, message) = await task;
+        return ok ? RemoteResult.Success(message) : RemoteResult.Fail(message);
+    }
+
+    private static RemoteScanner ToRemote(ScannerViewModel s) => new(
+        s.Settings.Id, s.Name, s.StateText, s.IdentityText, s.IsConnected, s.IsReceiving,
+        s.Mode, s.SystemName, s.DepartmentName, s.ChannelName, s.TalkgroupText, s.UnitText, s.ServiceType,
+        s.FrequencyText, s.SiteText, s.RssiText, s.SignalText.Count(c => c == '▮'), s.P25Status, s.OverlayText,
+        s.Volume, s.Squelch, s.SystemHold, s.DepartmentHold, s.ChannelHold, s.ChannelAvoided, s.Recording, s.AudioStatus);
+
+    private static RemoteCall ToRemote(long id, string scanner, CallRecord c, string? audio) => new(
+        id, scanner, c.Start, c.Duration?.TotalSeconds is { } secs ? Math.Round(secs, 1) : null,
+        c.Channel ?? "", c.TalkgroupId ?? "", c.UnitId ?? "", c.Department ?? "", c.ServiceType ?? "", c.MaxRssi,
+        audio is not null && File.Exists(audio));
+
+    private void OnScannersCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        foreach (var s in _main.Scanners) Hook(s);
+        foreach (var gone in _hooked.Where(h => !_main.Scanners.Contains(h)).ToList()) Unhook(gone);
+        ScannersChanged?.Invoke();
+    }
+
+    private void Hook(ScannerViewModel s)
+    {
+        if (!_hooked.Add(s)) return;
+        s.PropertyChanged += OnScannerPropertyChanged;
+        s.CallLogged += OnCallLogged;
+    }
+
+    private void Unhook(ScannerViewModel s)
+    {
+        s.PropertyChanged -= OnScannerPropertyChanged;
+        s.CallLogged -= OnCallLogged;
+        _hooked.Remove(s);
+    }
+
+    private void OnScannerPropertyChanged(object? sender, PropertyChangedEventArgs e) => ScannersChanged?.Invoke();
+
+    private void OnCallLogged(ScannerViewModel s, CallRecord call, string? path, long id) =>
+        CallLogged?.Invoke(ToRemote(id, s.Name, call, path));
+
+    public void Dispose()
+    {
+        _main.Scanners.CollectionChanged -= OnScannersCollectionChanged;
+        foreach (var s in _hooked.ToList()) Unhook(s);
+    }
+}

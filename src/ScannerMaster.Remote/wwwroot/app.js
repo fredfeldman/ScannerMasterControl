@@ -1,0 +1,455 @@
+// Scanner Master Control: remote web UI. Plain JS, no build step.
+'use strict';
+
+const $ = (sel) => document.querySelector(sel);
+const LONG_PRESS_MS = 600;
+const EDIT_GRACE_MS = 2500;
+const MAX_CALLS = 200;
+
+const state = {
+  scanners: [],
+  selected: localStorage.getItem('smc.selected') || null, // scanner id or 'all'
+  calls: [],
+  filter: '',
+  events: null,
+  editedAt: { volume: 0, squelch: 0 },
+  playingId: null,
+};
+
+// ------------------------------------------------------------------ helpers
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = text;
+  return e;
+}
+
+let toastTimer = 0;
+function toast(message) {
+  const t = $('#toast');
+  t.textContent = message;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+function vibrate(ms) {
+  if (navigator.vibrate) navigator.vibrate(ms);
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    ...options,
+    headers: { 'Content-Type': 'application/json', 'X-SMC': '1', ...(options.headers || {}) },
+  });
+  if (res.status === 401 && path !== '/api/login') {
+    showLogin();
+    throw new Error('signed out');
+  }
+  return res;
+}
+
+async function post(path, body) {
+  try {
+    const res = await api(path, { method: 'POST', body: JSON.stringify(body) });
+    let json = {};
+    try { json = await res.json(); } catch { /* empty body */ }
+    if (!res.ok) toast(json.message || `Request failed (${res.status})`);
+    return json;
+  } catch (e) {
+    if (e.message !== 'signed out') toast('Cannot reach Scanner Master Control.');
+    return { ok: false };
+  }
+}
+
+function current() {
+  return state.scanners.find((s) => s.id === state.selected) || null;
+}
+
+function timeText(iso) {
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return sameDay ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+// ------------------------------------------------------------------ sign-in
+
+function showLogin(message) {
+  if (state.events) { state.events.close(); state.events = null; }
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+  $('#login-error').textContent = message || '';
+  $('#code').focus();
+}
+
+async function login(code) {
+  $('#login-error').textContent = '';
+  let res;
+  try {
+    res = await fetch('/api/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+  } catch {
+    showLogin('Cannot reach Scanner Master Control.');
+    return;
+  }
+  if (res.ok) {
+    $('#code').value = '';
+    await start();
+    return;
+  }
+  let message = 'Sign-in failed.';
+  try { message = (await res.json()).message || message; } catch { /* ignore */ }
+  showLogin(message);
+}
+
+$('#login-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  login($('#code').value);
+});
+
+$('#logout').addEventListener('click', async () => {
+  await post('/api/logout', {});
+  showLogin('Signed out.');
+});
+
+// ------------------------------------------------------------------ start-up and live updates
+
+async function boot() {
+  // The app's QR code carries the access code in the URL fragment (never sent to the server).
+  const m = location.hash.match(/code=([^&]+)/);
+  if (m) {
+    history.replaceState(null, '', location.pathname);
+    await login(decodeURIComponent(m[1]));
+    return;
+  }
+  try {
+    const res = await fetch('/api/scanners', { credentials: 'same-origin' });
+    if (res.status === 401) { showLogin(); return; }
+    state.scanners = await res.json();
+    await start();
+  } catch {
+    showLogin('Cannot reach Scanner Master Control.');
+  }
+}
+
+async function start() {
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+  if (!state.scanners.length) {
+    try { state.scanners = await (await api('/api/scanners')).json(); } catch { return; }
+  }
+  chooseDefaultSelection();
+  render();
+  connectEvents();
+  loadCalls();
+}
+
+function chooseDefaultSelection() {
+  const ids = state.scanners.map((s) => s.id);
+  if (state.selected === 'all' && ids.length > 1) return;
+  if (ids.includes(state.selected)) return;
+  state.selected = ids.length === 1 ? ids[0] : 'all';
+}
+
+function connectEvents() {
+  if (state.events) state.events.close();
+  const es = new EventSource('/api/events');
+  state.events = es;
+  es.addEventListener('open', () => setLink(true));
+  es.addEventListener('scanners', (e) => {
+    state.scanners = JSON.parse(e.data);
+    const before = state.selected;
+    chooseDefaultSelection();
+    render();
+    if (before !== state.selected) loadCalls();
+  });
+  es.addEventListener('call', (e) => onCall(JSON.parse(e.data)));
+  es.addEventListener('error', async () => {
+    setLink(false);
+    // EventSource can't see HTTP status; check whether we were signed out.
+    try {
+      const res = await fetch('/api/scanners', { credentials: 'same-origin' });
+      if (res.status === 401) showLogin('Your session ended. Sign in again.');
+    } catch { /* app not reachable: EventSource keeps retrying */ }
+  });
+}
+
+function setLink(up) {
+  const link = $('#link');
+  link.className = 'link ' + (up ? 'up' : 'down');
+  link.title = up ? 'Live' : 'Reconnecting…';
+}
+
+// ------------------------------------------------------------------ rendering
+
+function select(id) {
+  if (state.selected === id) return;
+  state.selected = id;
+  localStorage.setItem('smc.selected', id);
+  render();
+  loadCalls();
+}
+
+function dotClass(s) {
+  if (s.isReceiving) return 'dot rx';
+  if (s.state === 'Connected') return 'dot connected';
+  if (s.state === 'Connecting…' || s.state === 'Reconnecting…') return 'dot connecting';
+  return 'dot';
+}
+
+function renderTabs() {
+  const tabs = $('#tabs');
+  tabs.replaceChildren();
+  const make = (id, label, dot) => {
+    const b = el('button', 'tab');
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(state.selected === id));
+    if (dot) b.append(el('span', dot));
+    b.append(el('span', null, label));
+    b.addEventListener('click', () => select(id));
+    tabs.append(b);
+  };
+  if (state.scanners.length > 1) make('all', 'All');
+  for (const s of state.scanners) make(s.id, s.name, dotClass(s));
+}
+
+function render() {
+  renderTabs();
+  const all = state.selected === 'all';
+  $('#overview').hidden = !all;
+  $('#scanner').hidden = all;
+  if (all) renderOverview();
+  else if (current()) renderScanner(current());
+  document.title = all || !current() ? 'Scanner Master Control' : `${current().name} · Scanner Master Control`;
+}
+
+function renderOverview() {
+  const grid = $('#overview');
+  grid.replaceChildren();
+  for (const s of state.scanners) {
+    const tile = el('button', 'tile' + (s.isReceiving ? ' rx' : ''));
+    const name = el('div', 'name');
+    name.append(el('span', dotClass(s)), el('span', null, s.name), el('span', 'lcd-dim small', s.identity));
+    tile.append(
+      name,
+      el('div', 'line lcd-dim small', s.state),
+      el('div', 'line', s.system),
+      el('div', 'line lcd-dim', s.department),
+      el('div', 'line channel', s.channel || '—'),
+      el('div', 'line', [s.talkgroup, s.unit, s.rssi].filter(Boolean).join('  ')),
+    );
+    tile.addEventListener('click', () => select(s.id));
+    grid.append(tile);
+  }
+  $('#calls-empty').hidden = true;
+}
+
+function setText(id, value) {
+  const e = document.getElementById(id);
+  if (e.textContent !== value) e.textContent = value;
+}
+
+function renderScanner(s) {
+  $('#lcd').classList.toggle('rx', s.isReceiving);
+  setText('mode', s.mode);
+  setText('p25', s.p25Status);
+  const bars = Math.max(0, Math.min(5, s.signalBars));
+  setText('bars', '▮'.repeat(bars) + '▯'.repeat(5 - bars));
+  setText('rssi', s.rssi);
+  setText('system', s.system);
+  setText('dept', s.department);
+  setText('channel', s.channel || (s.isConnected ? 'Scanning…' : '—'));
+  setText('tg', s.talkgroup);
+  setText('unit', s.unit);
+  setText('service', s.service);
+  setText('freq', s.frequency);
+  setText('site', s.site);
+  setText('overlay', s.overlay);
+  setText('state', [s.state, s.identity].filter(Boolean).join(' · '));
+  $('#sys-hold').hidden = !s.systemHold;
+  $('#dept-hold').hidden = !s.departmentHold;
+  $('#ch-hold').hidden = !s.channelHold;
+  $('#ch-avoid').hidden = !s.channelAvoided;
+  $('#rec').hidden = !s.recording;
+
+  for (const b of document.querySelectorAll('#keys button.key')) b.disabled = !s.isConnected;
+  for (const kind of ['volume', 'squelch']) {
+    const input = document.getElementById(kind);
+    input.disabled = !s.isConnected;
+    // Don't yank the slider while the user is moving it or their change is in flight.
+    if (Date.now() - state.editedAt[kind] > EDIT_GRACE_MS) {
+      input.value = s[kind];
+      setText(`${kind}-out`, String(s[kind]));
+    }
+  }
+}
+
+// ------------------------------------------------------------------ keys
+
+function sendKey(key, longPress) {
+  const s = current();
+  if (!s) return;
+  post(`/api/scanners/${encodeURIComponent(s.id)}/key`, { key, long: longPress });
+}
+
+function bindKey(btn) {
+  let timer = null;
+  let fired = false;
+
+  btn.addEventListener('pointerdown', (e) => {
+    if (btn.disabled || e.button > 0) return;
+    btn.setPointerCapture(e.pointerId);
+    fired = false;
+    btn.classList.add('pressed');
+    timer = setTimeout(() => {
+      fired = true;
+      btn.classList.add('long');
+      vibrate(35);
+      sendKey(btn.dataset.key, true);
+    }, LONG_PRESS_MS);
+  });
+
+  const finish = (e) => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    btn.classList.remove('pressed', 'long');
+    if (!fired && e.type === 'pointerup') {
+      vibrate(10);
+      sendKey(btn.dataset.key, false);
+    }
+  };
+  btn.addEventListener('pointerup', finish);
+  btn.addEventListener('pointercancel', finish);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Keyboard: Enter/Space = press, Shift+Enter = long press.
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation(); // not also a global shortcut
+      sendKey(btn.dataset.key, e.shiftKey);
+    }
+  });
+}
+
+document.querySelectorAll('#keys button.key').forEach(bindKey);
+
+// PC shortcuts: digits = keypad, ← → = knob, Space = knob push (not while typing).
+document.addEventListener('keydown', (e) => {
+  if (state.selected === 'all' || !current() || !current().isConnected) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === ' ' && e.target instanceof HTMLButtonElement) return; // Space activates the focused button instead
+  const map = { ArrowLeft: '<', ArrowRight: '>', ' ': '^' };
+  const key = /^[0-9]$/.test(e.key) ? e.key : map[e.key];
+  if (key) {
+    e.preventDefault();
+    sendKey(key, false);
+  }
+});
+
+// ------------------------------------------------------------------ volume / squelch
+
+for (const kind of ['volume', 'squelch']) {
+  const input = document.getElementById(kind);
+  input.addEventListener('input', () => {
+    state.editedAt[kind] = Date.now();
+    setText(`${kind}-out`, input.value);
+  });
+  input.addEventListener('change', () => {
+    state.editedAt[kind] = Date.now();
+    const s = current();
+    if (s) post(`/api/scanners/${encodeURIComponent(s.id)}/level`, { kind, value: Number(input.value) });
+  });
+}
+
+// ------------------------------------------------------------------ calls
+
+let filterTimer = 0;
+$('#filter').addEventListener('input', (e) => {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    state.filter = e.target.value.trim();
+    loadCalls();
+  }, 350);
+});
+
+async function loadCalls() {
+  if (state.selected === 'all') return;
+  const s = current();
+  if (!s) return;
+  const q = new URLSearchParams({ scanner: s.name, limit: '100' });
+  if (state.filter) q.set('filter', state.filter);
+  try {
+    state.calls = await (await api('/api/calls?' + q)).json();
+    renderCalls();
+  } catch { /* shown elsewhere */ }
+}
+
+function onCall(call) {
+  const s = current();
+  if (!s || call.scanner !== s.name || state.filter) return;
+  state.calls.unshift(call);
+  state.calls.length = Math.min(state.calls.length, MAX_CALLS);
+  renderCalls(call.id);
+}
+
+function renderCalls(newId) {
+  const list = $('#calls');
+  list.replaceChildren();
+  for (const c of state.calls) {
+    const li = el('li', 'call' + (c.id === newId ? ' new' : ''));
+    const play = el('button', 'play' + (state.playingId === c.id ? ' playing' : ''), state.playingId === c.id ? '■' : '▶');
+    play.disabled = !c.hasAudio;
+    play.setAttribute('aria-label', state.playingId === c.id ? 'Stop' : 'Play recording');
+    play.addEventListener('click', () => togglePlay(c.id));
+    const sub = [c.talkgroup && `TG ${c.talkgroup}`, c.unit && `UID ${c.unit}`, c.department].filter(Boolean).join(' · ');
+    li.append(
+      play,
+      el('div', 'title', c.channel || '(unknown)'),
+      el('div', 'when', timeText(c.start)),
+      el('div', 'sub', sub),
+      el('div', 'len', c.seconds != null ? `${c.seconds.toFixed(1)} s` : ''),
+    );
+    list.append(li);
+  }
+  $('#calls-empty').hidden = state.calls.length > 0;
+}
+
+const player = $('#player');
+function togglePlay(id) {
+  if (state.playingId === id) {
+    player.pause();
+    state.playingId = null;
+  } else {
+    player.src = `/api/calls/${id}/audio`;
+    player.play().catch(() => toast('Could not play this recording.'));
+    state.playingId = id;
+  }
+  renderCalls();
+}
+player.addEventListener('ended', () => { state.playingId = null; renderCalls(); });
+player.addEventListener('error', () => {
+  if (state.playingId !== null) toast('Could not play this recording.');
+  state.playingId = null;
+  renderCalls();
+});
+
+// A QR code scanned (or link opened) while this page is already loaded only changes the fragment.
+window.addEventListener('hashchange', () => {
+  const m = location.hash.match(/code=([^&]+)/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  login(decodeURIComponent(m[1]));
+});
+
+// Collapse the keypad by default on phones; open on larger screens.
+$('#keypad').open = window.matchMedia('(min-width: 768px)').matches;
+
+boot();

@@ -1,0 +1,13 @@
+{
+  "name": "Scanner Master Control",
+  "short_name": "Scanners",
+  "description": "Remote control for Uniden SDS100/SDS200 scanners",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#121417",
+  "theme_color": "#16181b",
+  "icons": [
+    { "src": "icon.png", "sizes": "256x256", "type": "image/png", "purpose": "any" }
+  ]
+}

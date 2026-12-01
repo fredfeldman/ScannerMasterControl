@@ -23,7 +23,8 @@ public sealed class AppLogTests : IDisposable
 
         Assert.NotNull(report);
         var crash = File.ReadAllText(report);
-        Assert.Contains("Scanner Master Control 1.0.0", crash);
+        Assert.Contains($"Scanner Master Control {AppLog.Version}", crash);
+        Assert.Matches(@"^\d+\.\d+\.\d+$", AppLog.Version);
         Assert.Contains("System.InvalidOperationException: boom", crash);
     }
 

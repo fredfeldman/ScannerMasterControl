@@ -25,6 +25,8 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public IRelayCommand AddScannerCommand => _main.AddScannerCommand;
 
+    public RemoteAccessViewModel Remote => _main.Remote;
+
     [RelayCommand]
     private void Open(ScannerViewModel? scanner)
     {
@@ -72,7 +74,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         foreach (var s in app.Scanners) AddTab(s);
         Overview.Load(log);
         _selectedTab = Scanners.Count == 1 ? Scanners[0] : Overview;
+
+        _bridge = new RemoteBridge(this, log, ui);
+        Remote = new RemoteAccessViewModel(app, _bridge);
     }
+
+    private readonly RemoteBridge _bridge;
+
+    /// <summary>Web remote access panel (shown on the Overview tab).</summary>
+    public RemoteAccessViewModel Remote { get; }
 
     public OverviewViewModel Overview { get; }
 
@@ -109,7 +119,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private ScannerViewModel AddTab(ScannerSettings settings)
     {
         var vm = new ScannerViewModel(settings, _app, _log, _ui);
-        vm.CallLogged += (s, call, _) => Overview.Add(s.Name, call);
+        vm.CallLogged += (s, call, _, _) => Overview.Add(s.Name, call);
         Scanners.Add(vm);
         Tabs.Add(vm);
         RemoveScannerCommand.NotifyCanExecuteChanged();
@@ -118,6 +128,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await Remote.DisposeAsync();   // stop serving browsers before the scanners go away
+        _bridge.Dispose();
         foreach (var s in Scanners.ToList()) await s.DisposeAsync();
     }
 }

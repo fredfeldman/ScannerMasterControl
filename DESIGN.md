@@ -10,6 +10,7 @@ Uniden.Protocol    net10.0           pure: ScannerInfo, GltReply, PlainReply/Rep
 Uniden.Session     net10.0           ScannerSession (lifecycle, reconnect, watchdog), CallTracker
 Uniden.Audio       net10.0-windows   RtspAudioSource, LineInAudioSource, AudioMonitor, CallAudioRecorder, ClipPlayer (NAudio)
 ScannerMaster.Core net10.0           CallLog (SQLite), CsvExport, AppPaths, AppLog
+ScannerMaster.Remote net10.0         embedded Kestrel web server: auth, JSON API, SSE, the browser UI (wwwroot, embedded)
 ScannerMaster.App  net10.0-windows   WPF + CommunityToolkit.Mvvm: MainViewModel → OverviewViewModel + ScannerViewModel per scanner
 ScannerMaster.Probe net10.0-windows  smc-probe CLI: capture, scan, soak, audio, discover, simulate
 Uniden.Tests       net10.0-windows   xUnit: real SDS200 captures + FakeScanner + FakeRtspServer
@@ -92,6 +93,42 @@ The status-push delay (≈ the interval) is why the recorder keeps 0.75 s of aud
 - `RtspAudioSource` uses one TCP connection for DESCRIBE/SETUP/PLAY. It tries RTP interleaved over that connection first and falls back to UDP (even/odd port pair). It decodes PCMU/PCMA/L16, sends GET_PARAMETER keep-alives and **always sends TEARDOWN**, because the SDS200 server looked fragile.
 - `AudioController` (App) retries a failed or dropped source every 10 s and attaches the recorder and speaker monitor on demand.
 - NAudio is pinned to **2.2.1**: 3.x renamed `WaveInEvent`/`WaveOutEvent` and changed `BufferedWaveProvider`.
+
+## Web remote access
+
+- **Server:** `RemoteServer` hosts a slim ASP.NET Core app on Kestrel. It listens on any IPv4/IPv6 address on the configured port (default 8088), or loopback only in tests.
+  - The UI (`index.html`, `app.css`, `app.js`, a manifest and an icon) is embedded in the assembly, so the single-file exe needs no extra files. It is plain JS with no build step.
+  - The CSP is `default-src 'self'` with no inline script or style, and the page writes data only with `textContent`.
+- **Backend:** `IRemoteBackend` is the only thing the server knows about. `RemoteBridge` (App) implements it on the view models, running every read and command on the UI thread. Property changes are coalesced into at most one SSE `scanners` push per 150 ms; finished calls are pushed as `call` events.
+- **API:**
+
+  | Route | Purpose |
+  |---|---|
+  | `POST /api/login` | Sign in with the access code |
+  | `POST /api/logout` | End the session |
+  | `GET /api/scanners` | All scanners and their live state |
+  | `GET /api/calls?scanner&filter&limit` | Logged calls |
+  | `GET /api/calls/{id}/audio` | The call's WAV, with range support (needed by iOS Safari) |
+  | `POST /api/scanners/{id}/key` | Press a key (allowlist only, so no `POF`) |
+  | `POST /api/scanners/{id}/level` | Set volume or squelch, 0–29 |
+  | `GET /api/events` | SSE stream: `retry`, `scanners`, `call`, `: ping` every 15 s |
+
+- **Auth:**
+  - `RemoteAuth` uses an 8-character code from a 31-character alphabet with no 0/O/1/I/L. It is compared in constant time, ignoring case, spaces and dashes.
+  - A good code creates a random 256-bit session token in an `HttpOnly; SameSite=Strict` cookie that lasts 30 days. Sessions live in memory, so restarting the app signs everyone out.
+  - Five failures in five minutes lock that address out for a minute.
+  - Non-GET requests must carry `X-SMC: 1`, which blocks cross-site forms and scripts, since no CORS is ever allowed.
+- **QR code:** `http://<lan-ip>:<port>/#code=<code>`. The fragment never reaches the server; the page signs in with it, then removes it from the address bar.
+- **Scanner IDs:** scanners are identified by `ScannerSettings.Id`, a stable random ID, so renaming a scanner doesn't break open pages.
+
+## Serial robustness
+
+A wedged SDS200 USB endpoint was seen on 2026-12-01: the COM port enumerated fine, but writes never completed. `SerialPort.Open` can block indefinitely, and `BaseStream.WriteAsync` ignores `WriteTimeout`. So `SerialTransport`:
+- opens on a worker thread with a 5 s deadline, and closes a late open in the background;
+- writes with the synchronous `Write`, which honours the 2 s `WriteTimeout`, and turns a timeout into a clear `IOException`;
+- never touches the port in `DisposeAsync` while an abandoned open is still stuck in the driver.
+
+`ScannerSession.ConnectionFailed` reports every failed attempt, so the UI and log show the reason even when the state doesn't change.
 
 ## UI notes
 

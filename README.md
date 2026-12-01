@@ -14,11 +14,12 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 - **Audio:** the SDS200 network stream or any PC line-in. Recordings are saved one WAV per call and can be played back from the log.
 - **Favorites browser:** explore the scanner's favorites lists, systems, departments, sites, talkgroups and frequencies, read live from the scanner.
 - **Multiple scanners:** an Overview tab with a live tile for each scanner and a combined call log.
+- **Web remote access:** control and monitor from a phone, tablet or another PC on your network, in any browser.
 - **Robust connection:** it reconnects automatically after a USB unplug or network drop, and releases the scanner cleanly when you close it.
 
 ## Getting started
 
-1. Download `ScannerMasterControl-1.0.0-win-x64.zip` and unzip it anywhere. Nothing needs installing (64-bit Windows 10/11).
+1. Download the latest `ScannerMasterControl-<version>-win-x64.zip` from Releases and unzip it anywhere. Nothing needs installing (64-bit Windows 10/11).
 2. Connect the scanner by USB. On the scanner's USB prompt, choose **Serial Port** (not *Mass Storage*).
    - For an SDS200 on your network, choose **Network** and press **Find**, or type its IP address.
 3. Run `ScannerMasterControl.exe`. The Uniden COM port is picked automatically. Press **Connect**.
@@ -38,6 +39,27 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 | Console | Send any command (e.g. `MDL`, `GLT,SYS,14`) and see every reply |
 
 **Overview** shows every scanner at a glance and all calls combined. **Add scanner** creates another tab, and the × on a tab removes that scanner. Its logged calls are kept.
+
+### Web remote access (phone, tablet, PC)
+
+<img src="docs/remote-phone.jpg" width="220" alt="Remote on a phone" /> <img src="docs/remote-tablet.jpg" width="330" alt="Remote on a tablet" />
+
+1. In the **Overview** tab, tick **Web remote access › On**. The panel shows the address (e.g. `http://192.168.1.20:8088/`), an access code and a QR code.
+2. On your phone, **scan the QR code**. It opens the page and signs in. On other devices, open the address and type the access code.
+3. The first time, **Windows Firewall asks whether to allow the app**. Allow it on **Private networks**, or other devices can't connect.
+
+The page shows the live display (or tiles for every scanner), with keys, volume and squelch, and the call log with search and playback of recorded calls:
+- **Keys:** tap = press, hold = long press.
+- **On a PC:** number keys for the keypad, ← → for the knob, Space for knob push.
+- **Home screen:** add it to your phone's home screen for a full-screen app.
+
+**Security:**
+- Remote access is off until you turn it on.
+- Each browser signs in with the code and stays signed in for 30 days. **New code** signs everyone out.
+- Five wrong codes lock that device out for a minute.
+- The page has no raw command console.
+- It's meant for your **local network**: don't forward the port to the internet. To reach it from outside, use a VPN (such as WireGuard or Tailscale).
+- It doesn't stream live audio; you can play recorded calls.
 
 ### Audio
 
@@ -63,6 +85,8 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 | No COM port / "no reply to MDL" | On the scanner's USB prompt choose **Serial Port**. Mass Storage mode has no remote control. |
 | "COM6 is in use by another program" | Close ProScan, Sentinel or any terminal using the port. Only one program can open it at a time. |
 | Network: Find shows nothing | The PC and the SDS200 must be on the same subnet. Check the IP on the scanner (Menu › Settings › Network). |
+| Stuck on "Connecting…" / "not accepting data" / "did not open within 5 s" | The scanner's USB connection has hung. Unplug and reconnect the USB cable, or restart the scanner. |
+| Phone can't open the web remote | Allow ScannerMasterControl in Windows Firewall for Private networks. The phone must be on the same Wi-Fi/LAN. Try the other addresses listed under the QR code. |
 | "refused the RTSP connection" | Another client may be streaming, or the scanner's audio server is stuck. Close other clients, or unplug the scanner's power for a few seconds. |
 | Something went wrong | The app keeps running and saves a `crash-*.log` in the logs folder. Daily `app-*.log` files record connections and errors (14 days are kept). |
 

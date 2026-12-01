@@ -111,6 +111,18 @@ public sealed class CallLog : IDisposable
         }
     }
 
+    public LoggedCall? Get(long id)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT * FROM calls WHERE id = $id";
+            cmd.Parameters.AddWithValue("$id", id);
+            using var r = cmd.ExecuteReader();
+            return r.Read() ? Read(r) : null;
+        }
+    }
+
     public int Count(string? scanner = null)
     {
         lock (_lock)

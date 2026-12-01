@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16181b">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Scanners">
+  <title>Scanner Master Control</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+
+  <!-- Sign-in -->
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="card login-card" autocomplete="off">
+      <img src="icon.png" alt="" width="72" height="72">
+      <h1>Scanner Master Control</h1>
+      <p class="dim">Enter the access code shown in the app's <b>Overview</b> tab, or scan its QR code.</p>
+      <input id="code" name="code" placeholder="Access code" autocapitalize="characters" autocorrect="off" spellcheck="false" required>
+      <button type="submit" class="primary">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <header class="topbar">
+      <img src="icon.png" alt="" class="logo" width="28" height="28">
+      <nav id="tabs" class="tabs" aria-label="Scanners"></nav>
+      <span id="link" class="link" role="status" aria-live="polite"></span>
+      <button id="logout" class="icon-btn" title="Sign out" aria-label="Sign out">⏻</button>
+    </header>
+
+    <main>
+      <!-- All scanners -->
+      <section id="overview" class="overview" hidden></section>
+
+      <!-- One scanner -->
+      <section id="scanner" class="scanner-layout" hidden>
+        <div class="col-controls">
+          <div id="lcd" class="lcd" aria-live="off">
+            <div class="lcd-top">
+              <span id="rx" class="rx" title="Receiving"></span>
+              <span id="mode" class="lcd-dim"></span>
+              <span class="spacer"></span>
+              <span id="p25" class="lcd-dim small"></span>
+              <span id="bars" class="bars"></span>
+              <span id="rssi" class="lcd-dim small"></span>
+            </div>
+            <div class="lcd-rule"></div>
+            <div class="lcd-row"><span class="lbl">SYS</span><span id="system" class="val"></span><span id="sys-hold" class="badge hold" hidden>HOLD</span></div>
+            <div class="lcd-row"><span class="lbl">DEPT</span><span id="dept" class="val"></span><span id="dept-hold" class="badge hold" hidden>HOLD</span></div>
+            <div class="lcd-row channel-row">
+              <span id="channel" class="channel"></span>
+              <span id="ch-hold" class="badge hold" hidden>HOLD</span>
+              <span id="ch-avoid" class="badge avoid" hidden>AVOID</span>
+            </div>
+            <div class="lcd-line"><span id="tg"></span><span id="unit"></span><span id="service" class="lcd-dim"></span></div>
+            <div class="lcd-line"><span id="freq"></span><span id="site" class="lcd-dim"></span></div>
+            <div id="overlay" class="lcd-overlay"></div>
+            <div class="lcd-foot"><span id="state" class="lcd-dim small"></span><span id="rec" class="badge rec" hidden>REC</span></div>
+          </div>
+
+          <div class="card levels">
+            <label for="volume">Volume</label>
+            <input id="volume" type="range" min="0" max="29" step="1">
+            <output id="volume-out" for="volume"></output>
+            <label for="squelch">Squelch</label>
+            <input id="squelch" type="range" min="0" max="19" step="1">
+            <output id="squelch-out" for="squelch"></output>
+          </div>
+
+          <div class="card keys" id="keys">
+            <p class="hint dim">Tap = press · hold = long press</p>
+            <div class="grid3">
+              <button class="key" data-key="A">System</button>
+              <button class="key" data-key="B">Dept</button>
+              <button class="key" data-key="C">Channel</button>
+            </div>
+            <div class="grid4">
+              <button class="key" data-key="M">Menu</button>
+              <button class="key" data-key="F">Func</button>
+              <button class="key" data-key="L">Avoid</button>
+              <button class="key" data-key="Y">Replay</button>
+            </div>
+            <div class="grid3 knob">
+              <button class="key" data-key="&lt;" aria-label="Knob left">⟲</button>
+              <button class="key" data-key="^">Push</button>
+              <button class="key" data-key="&gt;" aria-label="Knob right">⟳</button>
+            </div>
+            <details class="keypad" id="keypad">
+              <summary>Keypad</summary>
+              <div class="grid3">
+                <button class="key" data-key="1">1</button><button class="key" data-key="2">2</button><button class="key" data-key="3">3</button>
+                <button class="key" data-key="4">4</button><button class="key" data-key="5">5</button><button class="key" data-key="6">6</button>
+                <button class="key" data-key="7">7</button><button class="key" data-key="8">8</button><button class="key" data-key="9">9</button>
+                <button class="key" data-key=".">./No</button><button class="key" data-key="0">0</button><button class="key" data-key="E">E/Yes</button>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div class="card calls">
+          <div class="calls-head">
+            <h2>Calls</h2>
+            <input id="filter" type="search" placeholder="Filter" aria-label="Filter calls" autocomplete="off">
+          </div>
+          <ul id="calls" class="call-list"></ul>
+          <p id="calls-empty" class="dim center" hidden>No calls yet.</p>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <audio id="player" preload="none"></audio>
+  </div>
+</body>
+</html>

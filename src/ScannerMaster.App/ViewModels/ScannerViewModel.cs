@@ -92,7 +92,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     }
 
     /// <summary>Raised after a finished call is written to the log.</summary>
-    public event Action<ScannerViewModel, CallRecord, string?>? CallLogged;
+    public event Action<ScannerViewModel, CallRecord, string?, long>? CallLogged;
 
     // ------------------------------------------------------------------ connection
 
@@ -197,6 +197,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         session.StatusReceived += info => Post(() => ApplyStatus(info));
         session.FrameReceived += f => Post(() => OnFrame(f));
         session.LineSent += (_, line) => Post(() => AppendConsole($">> {line}"));
+        session.ConnectionFailed += ex => Post(() => OnConnectionFailed(session, ex));
 
         _session = session;
         NotifySessionChanged();
@@ -262,6 +263,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             case ConnectionState.Connected:
                 IdentityText = session.Identity?.ToString() ?? "";
                 StatusMessage = $"Connected to {session.Identity} on {session.Endpoint}.";
+                _lastFailure = null;
                 _ = RefreshQuickKeysAsync();
                 break;
             case ConnectionState.Reconnecting:
@@ -272,6 +274,18 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
                 StatusMessage = $"Cannot connect{Reason(session)}. Retrying…";
                 break;
         }
+    }
+
+    private string? _lastFailure;
+
+    /// <summary>Shows and logs why a connection attempt failed (once per distinct reason, not every retry).</summary>
+    private void OnConnectionFailed(ScannerSession session, Exception ex)
+    {
+        if (!ReferenceEquals(session, _session)) return;
+        StatusMessage = $"{(State == ConnectionState.Connected ? "Connection lost" : "Cannot connect")}: {ex.Message} Retrying…";
+        if (ex.Message == _lastFailure) return;
+        _lastFailure = ex.Message;
+        AppLog.Warn($"[{Name}] connection attempt failed: {ex.Message}");
     }
 
     private static string Reason(ScannerSession s) => s.LastError is { } e ? $": {e.Message}" : "";
@@ -505,20 +519,40 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _ => code,
     };
 
-    private async Task RunCommandAsync(string command, string label)
+    private Task RunCommandAsync(string command, string label) => ExecuteCommandAsync(command, label);
+
+    /// <summary>Sends a command and reports the outcome in the status bar. Call on the UI thread.</summary>
+    private async Task<(bool Ok, string Message)> ExecuteCommandAsync(string command, string label)
     {
         var session = _session;
-        if (session is null || State != ConnectionState.Connected) return;
+        if (session is null || State != ConnectionState.Connected) return (false, $"{Name} is not connected.");
         try
         {
             var reply = await session.QueryPlainAsync(command);
             StatusMessage = $"{label}: {reply.Raw}";
+            return (true, reply.Raw);
         }
         catch (Exception ex) when (ex is ScannerCommandException or TimeoutException or ScannerNotConnectedException)
         {
             StatusMessage = $"{label} failed: {ex.Message}";
             AppLog.Warn($"[{Name}] {command} failed: {ex.Message}");
+            return (false, ex.Message);
         }
+    }
+
+    // ------------------------------------------------------------------ web remote (call on the UI thread)
+
+    public Task<(bool Ok, string Message)> RemoteKeyAsync(string key, bool longPress) =>
+        ExecuteCommandAsync(UnidenCommands.Key(key, longPress ? KeyMode.Long : KeyMode.Press),
+            $"Remote {(longPress ? "long-press" : "key")} {Describe(key)}");
+
+    public Task<(bool Ok, string Message)> RemoteLevelAsync(string kind, int value)
+    {
+        // Hold off slider updates from the status stream briefly, as for a local change.
+        _lastUserLevelChange = DateTime.UtcNow;
+        return kind == "volume"
+            ? ExecuteCommandAsync(UnidenCommands.SetVolume(value), $"Remote volume {value}")
+            : ExecuteCommandAsync(UnidenCommands.SetSquelch(value), $"Remote squelch {value}");
     }
 
     // ------------------------------------------------------------------ call log
@@ -568,8 +602,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         live?.Apply(call, path);
         try
         {
-            _log.Add(Name, call, path);
-            CallLogged?.Invoke(this, call, path);
+            var id = _log.Add(Name, call, path);
+            CallLogged?.Invoke(this, call, path, id);
         }
         catch (Exception ex)
         {
