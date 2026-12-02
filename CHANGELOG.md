@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-02)
 
 ### Simulated scanners
 - **Sim SDS100** and **Sim SDS200** buttons on the Overview tab add a made-up scanner that runs inside the app, for trying features without hardware.
