@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-02)
 
 ### APRS decoder (new tab)
 - **Decodes APRS / 1200-baud AFSK packet** from each scanner's audio (network stream or line in). Tick **Decode APRS** on a scanner's tab; the audio bar shows a packet count.
