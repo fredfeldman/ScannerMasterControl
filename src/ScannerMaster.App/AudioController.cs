@@ -19,16 +19,22 @@ public sealed class AudioController : IAsyncDisposable
     private IAudioSource? _source;
     private CallAudioRecorder? _recorder;
     private AudioMonitor? _monitor;
+    private AprsAudioTap? _aprs;
+    private bool _decodeAprs;
     private string _folder = "";
     private bool _record;
     private bool _listen;
 
     public event Action<string>? StatusChanged;
 
+    /// <summary>A packet decoded from this scanner's audio (raised on a background thread).</summary>
+    public event Action<ScannerMaster.Aprs.AprsDecoded>? AprsDecoded;
+
     public bool IsActive => _cts is not null;
 
-    public void Start(Func<IAudioSource> factory, string recordingFolder, bool record, bool listen)
+    public void Start(Func<IAudioSource> factory, string recordingFolder, bool record, bool listen, bool decodeAprs = false)
     {
+        _decodeAprs = decodeAprs;
         if (_cts is not null) throw new InvalidOperationException("Audio already running.");
         _folder = recordingFolder;
         _record = record;
@@ -68,6 +74,14 @@ public sealed class AudioController : IAsyncDisposable
         if (_source is null) return;
         if (on && _monitor is null) _monitor = TryCreateMonitor(_source);
         if (!on) { _monitor?.Dispose(); _monitor = null; }
+    }
+
+    public void SetAprs(bool on)
+    {
+        _decodeAprs = on;
+        if (_source is null) return;
+        if (on && _aprs is null) _aprs = TryCreateAprs(_source);
+        if (!on) { _aprs?.Dispose(); _aprs = null; }
     }
 
     /// <summary>Opens a recording for <paramref name="call"/>; returns its path or null when not recording.</summary>
@@ -120,6 +134,7 @@ public sealed class AudioController : IAsyncDisposable
         _source = source;
         if (_record) _recorder = new CallAudioRecorder(source, _folder);
         if (_listen) _monitor = TryCreateMonitor(source);
+        if (_decodeAprs) _aprs = TryCreateAprs(source);
     }
 
     private void Detach()
@@ -127,6 +142,8 @@ public sealed class AudioController : IAsyncDisposable
         DetachRecorder();
         _monitor?.Dispose();
         _monitor = null;
+        _aprs?.Dispose();
+        _aprs = null;
         _source = null;
     }
 
@@ -142,6 +159,21 @@ public sealed class AudioController : IAsyncDisposable
         catch (Exception ex)
         {
             StatusChanged?.Invoke($"Cannot play audio: {ex.Message}");
+            return null;
+        }
+    }
+
+    private AprsAudioTap? TryCreateAprs(IAudioSource source)
+    {
+        try
+        {
+            var tap = new AprsAudioTap(source);
+            tap.Decoded += d => AprsDecoded?.Invoke(d);
+            return tap;
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            StatusChanged?.Invoke($"Cannot decode APRS: {ex.Message}");
             return null;
         }
     }

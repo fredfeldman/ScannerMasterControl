@@ -34,6 +34,7 @@ public static class ProfileFile
             {
                 Id = "", Name = s.Name, SerialPort = s.SerialPort, UseNetwork = s.UseNetwork, Host = s.Host,
                 PushIntervalMs = s.PushIntervalMs, AudioSource = s.AudioSource, RecordCalls = s.RecordCalls, MonitorAudio = s.MonitorAudio,
+                DecodeAprs = s.DecodeAprs,
             }).ToList(),
         };
         File.WriteAllText(path, JsonSerializer.Serialize(doc, Json), new UTF8Encoding(false));

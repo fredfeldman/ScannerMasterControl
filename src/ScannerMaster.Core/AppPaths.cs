@@ -26,6 +26,8 @@ public static class AppPaths
 
     public static string CallLogFile => Path.Combine(DataFolder, "calls.db");
 
+    public static string AprsLogFile => Path.Combine(DataFolder, "aprs.db");
+
     public static string LogFolder => Path.Combine(DataFolder, "logs");
 
     public static string DefaultRecordingFolder => IsPortable

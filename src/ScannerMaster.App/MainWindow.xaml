@@ -20,6 +20,9 @@
         <DataTemplate DataType="{x:Type vm:FrequencyListsViewModel}">
             <views:FrequencyListsView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:AprsViewModel}">
+            <views:AprsView />
+        </DataTemplate>
     </Window.Resources>
 
     <TabControl ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" Padding="0">
@@ -33,6 +36,9 @@
                         </DataTemplate>
                         <DataTemplate DataType="{x:Type vm:FrequencyListsViewModel}">
                             <TextBlock Text="Frequency lists" />
+                        </DataTemplate>
+                        <DataTemplate DataType="{x:Type vm:AprsViewModel}">
+                            <TextBlock Text="APRS" />
                         </DataTemplate>
                         <DataTemplate DataType="{x:Type vm:ScannerViewModel}">
                             <StackPanel Orientation="Horizontal">

@@ -1,0 +1,103 @@
+<UserControl x:Class="ScannerMaster.App.Views.AprsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:ScannerMaster.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:AprsViewModel}">
+    <DockPanel Margin="12">
+        <!-- Toolbar -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="APRS" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" />
+                <TextBox Width="240" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged, Delay=300}"
+                         AutomationProperties.Name="Filter packets"
+                         ToolTip="Filter by callsign, path, text or scanner" />
+                <Button Content="Decode audio files…" Command="{Binding DecodeFilesCommand}" Margin="8,0,0,0"
+                        ToolTip="Find APRS packets in recordings (WAV or MP3), for example the app's call recordings" />
+                <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="8,0,0,0" />
+                <Button Content="Clear…" Command="{Binding ClearCommand}" Margin="8,0,0,0" ToolTip="Delete every logged packet" />
+                <ProgressBar IsIndeterminate="True" Width="80" Height="4" Margin="12,0,0,0"
+                             Visibility="{Binding Busy, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+            <TextBlock Text="{Binding Summary}" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.8" />
+        </DockPanel>
+
+        <!-- Status line -->
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Opacity="0.85" TextWrapping="Wrap">
+            <Run Text="{Binding Status, Mode=OneWay}" />
+            <Run Text="To decode live, tick Decode APRS on a scanner's tab (it needs an audio source) and hold the scanner on the APRS frequency, 144.390 MHz in North America." Foreground="Gray" />
+        </TextBlock>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="3*" MinHeight="120" />
+                <RowDefinition Height="8" />
+                <RowDefinition Height="2*" MinHeight="120" />
+            </Grid.RowDefinitions>
+
+            <!-- Packets -->
+            <DataGrid Grid.Row="0" ItemsSource="{Binding Packets}" SelectedItem="{Binding SelectedPacket}"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Single"
+                      Background="Transparent" RowBackground="Transparent" BorderThickness="0"
+                      AutomationProperties.Name="Packets">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="Auto" />
+                    <DataGridTextColumn Header="From" Binding="{Binding From}" Width="100" FontWeight="SemiBold" />
+                    <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="90" />
+                    <DataGridTextColumn Header="Station" Binding="{Binding Station}" Width="100" />
+                    <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" Width="120" />
+                    <DataGridTextColumn Header="Position" Binding="{Binding Position}" Width="150" />
+                    <DataGridTextColumn Header="Details" Binding="{Binding Summary}" Width="*" />
+                    <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="150" />
+                    <DataGridTextColumn Header="Scanner" Binding="{Binding Scanner}" Width="100" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Height="8" Background="Transparent" ResizeDirection="Rows" />
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="2*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Stations -->
+                <DockPanel Grid.Column="0">
+                    <TextBlock DockPanel.Dock="Top" Text="Stations heard" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <DataGrid ItemsSource="{Binding Stations}" SelectedItem="{Binding SelectedStation}"
+                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Single"
+                              Background="Transparent" RowBackground="Transparent" BorderThickness="0"
+                              AutomationProperties.Name="Stations heard">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Station" Binding="{Binding Name}" Width="110" FontWeight="SemiBold" />
+                            <DataGridTextColumn Header="Last heard" Binding="{Binding LastHeard}" Width="Auto" />
+                            <DataGridTextColumn Header="Packets" Binding="{Binding Count}" Width="Auto" />
+                            <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" Width="120" />
+                            <DataGridTextColumn Header="Position" Binding="{Binding Position}" Width="150" />
+                            <DataGridTextColumn Header="Latest" Binding="{Binding Summary}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+
+                <!-- Details -->
+                <DockPanel Grid.Column="2">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="Packet" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Button Content="Show on map" Command="{Binding ShowOnMapCommand}" Margin="12,0,0,0"
+                                ToolTip="Open the selected station's position in OpenStreetMap" />
+                        <Button Content="aprs.fi" Command="{Binding LookUpCommand}" Margin="6,0,0,0"
+                                ToolTip="Look up the selected station on aprs.fi" />
+                    </StackPanel>
+                    <TextBox Text="{Binding SelectedPacket.Details, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                             FontFamily="Cascadia Mono, Consolas" FontSize="12" VerticalScrollBarVisibility="Auto"
+                             AutomationProperties.Name="Packet details" />
+                </DockPanel>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</UserControl>

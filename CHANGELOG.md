@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### APRS decoder (new tab)
+- **Decodes APRS / 1200-baud AFSK packet** from each scanner's audio (network stream or line in). Tick **Decode APRS** on a scanner's tab; the audio bar shows a packet count.
+  - Several demodulators run side by side for audio with or without de-emphasis, and 8 kHz audio is upsampled to 16 kHz first. On generated test signals with noise, nearly every packet decodes at 8 kHz and all of them at 16 kHz and above.
+  - Frames are checked with the AX.25 checksum, and duplicates are dropped.
+  - Decoding runs on its own thread, so it never holds up recording or listening.
+- **Reads** positions (plain, compressed and Mic-E, with course, speed and altitude), weather, objects, items, messages, status, NMEA and third-party packets.
+- **APRS tab:** a packet log with a filter, a list of stations heard, full packet details, **Show on map** (OpenStreetMap) and **aprs.fi** links, and **Export CSV…**.
+- **Decode audio files…** finds packets in recordings (WAV or MP3).
+- Packets are stored in `aprs.db` beside the call log.
+
 ## 1.2.0 (2026-12-01)
 
 ### Frequency lists (new tab)

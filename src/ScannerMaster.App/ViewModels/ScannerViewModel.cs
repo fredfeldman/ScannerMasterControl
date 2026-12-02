@@ -63,6 +63,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _tracker.CallUpdated += c => _liveCall?.Apply(c);
         _tracker.CallEnded += OnCallEnded;
         _audio.StatusChanged += s => AudioStatus = s;
+        _audio.AprsDecoded += d => _ui.BeginInvoke(() => OnAprsDecoded(d));
+        _decodeAprs = settings.DecodeAprs;
         _player.Finished += () => Post(() =>
         {
             if (_playing is not null) _playing.IsPlaying = false;
@@ -347,6 +349,32 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _app.Save();
     }
 
+    /// <summary>Decode APRS (1200-baud packet) from the audio source.</summary>
+    [ObservableProperty] private bool _decodeAprs;
+
+    [ObservableProperty] private string _aprsStatus = "";
+
+    private int _aprsCount;
+
+    /// <summary>An APRS packet was decoded: the scanner, the packet and the channel it came in on.</summary>
+    public event Action<ScannerViewModel, ScannerMaster.Aprs.AprsDecoded, string>? AprsReceived;
+
+    partial void OnDecodeAprsChanged(bool value)
+    {
+        _audio.SetAprs(value);
+        _settings.DecodeAprs = value;
+        _app.Save();
+        AprsStatus = value ? (_aprsCount == 0 ? "APRS: listening" : AprsStatus) : "";
+    }
+
+    private void OnAprsDecoded(ScannerMaster.Aprs.AprsDecoded d)
+    {
+        var channel = string.Join(" ", new[] { ChannelName, FrequencyText }.Where(s => s.Length > 0 && s != "Scanning…"));
+        _aprsCount++;
+        AprsStatus = $"APRS: {_aprsCount} packet{(_aprsCount == 1 ? "" : "s")}, last {d.Frame.Source} {DateTime.Now:HH:mm:ss}";
+        AprsReceived?.Invoke(this, d, channel);
+    }
+
     partial void OnListenAudioChanged(bool value)
     {
         _audio.SetListening(value);
@@ -382,7 +410,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         {
             return;
         }
-        _audio.Start(factory, RecordingFolder, RecordCalls, ListenAudio);
+        _audio.Start(factory, RecordingFolder, RecordCalls, ListenAudio, DecodeAprs);
+        if (DecodeAprs && _aprsCount == 0) AprsStatus = "APRS: listening";
     }
 
     [RelayCommand]

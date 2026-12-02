@@ -79,11 +79,14 @@
                           ToolTip="Save each call as a WAV file and link it in the call log" />
                 <CheckBox Content="Listen" IsChecked="{Binding ListenAudio}" Margin="8,0,0,0" MinWidth="0"
                           ToolTip="Play the audio source through this PC's speakers" />
+                <CheckBox Content="Decode APRS" IsChecked="{Binding DecodeAprs}" Margin="8,0,0,0" MinWidth="0"
+                          ToolTip="Decode APRS / 1200-baud packet from the audio. Packets appear in the APRS tab. Hold the scanner on the APRS frequency (144.390 MHz in North America) for best results." />
                 <Button Content="Folder…" Command="{Binding ChooseRecordingFolderCommand}" Margin="8,0,0,0"
                         ToolTip="{Binding RecordingFolder}" />
                 <Button Content="&#xE838;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" Command="{Binding OpenRecordingFolderCommand}"
                         Margin="4,0,0,0" ToolTip="Open the recordings folder" />
             </StackPanel>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding AprsStatus}" VerticalAlignment="Center" Margin="14,0,0,0" Opacity="0.8" />
             <TextBlock Text="{Binding AudioStatus}" VerticalAlignment="Center" Margin="14,0,0,0" Opacity="0.8"
                        TextTrimming="CharacterEllipsis" ToolTip="{Binding AudioStatus}" />
         </DockPanel>

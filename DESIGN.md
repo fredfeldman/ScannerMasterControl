@@ -144,6 +144,11 @@ A wedged SDS200 USB endpoint was seen on 2026-12-01: the COM port enumerated fin
 
 ## UI notes
 
+- **APRS (`ScannerMaster.Aprs`, no dependencies):**
+  - `AfskDemodulator`, per sample: a DC blocker, a band-pass FIR (800-2600 Hz), and quadrature correlators for 1200 and 2200 Hz summed over one bit. Then optional per-tone AGC (peak/valley tracking, which cancels de-emphasis "twist"), a slicer, a 32-bit DPLL (nudged ×0.7 on each transition), NRZI decoding and `HdlcReceiver` (flags, bit unstuffing, CRC-16/X.25 check).
+  - `AprsDecoder` runs five demodulators: AGC with and without the band-pass, and fixed space/mark weights 1, 1.25 and 0.8. It keeps the first copy of each frame within 2 s. Below 16 kHz it upsamples first (polyphase windowed sinc), which took noisy 8 kHz test audio from 15-36 to 33-40 packets out of 40.
+  - `AprsPacket.Parse` never throws; unreadable packets come back as `Other`. `AprsLog` stores source, destination, path and info, and re-parses on read.
+  - In the app, `AprsAudioTap` copies audio chunks into a bounded channel (drop oldest) and decodes on a worker task. `AudioController` attaches it with the recorder and monitor.
 - The WPF Fluent theme is enabled with `ThemeMode="Dark"`. Its `ListViewItem` style breaks `GridView` rows, so the grids use `DataGrid`.
 - The tabs are a `TabControl` bound to `MainViewModel.Tabs`: the Overview plus one entry per scanner, each templated by type.
 - View models override `ToString()` to give tabs and tree items sensible UI Automation names. The ToggleButtons inside `ItemsControl` are not exposed to UIA.

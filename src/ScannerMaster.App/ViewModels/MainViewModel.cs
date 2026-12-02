@@ -79,6 +79,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         Tabs.Add(Overview);
         FrequencyLists = new FrequencyListsViewModel(this);
         Tabs.Add(FrequencyLists);
+        Aprs = new AprsViewModel(ui);
+        Tabs.Add(Aprs);
         foreach (var s in app.Scanners) AddTab(s);
         Overview.Load(log);
         _selectedTab = Scanners.Count == 1 ? Scanners[0] : Overview;
@@ -95,6 +97,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public OverviewViewModel Overview { get; }
 
     public FrequencyListsViewModel FrequencyLists { get; }
+
+    public AprsViewModel Aprs { get; }
 
     public ObservableCollection<ScannerViewModel> Scanners { get; } = [];
 
@@ -184,6 +188,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         var vm = new ScannerViewModel(settings, _app, _log, _ui);
         vm.CallLogged += (s, call, _, _) => Overview.Add(s.Name, call);
+        vm.AprsReceived += (s, decoded, channel) => Aprs.Add(s.Name, decoded, channel);
         Scanners.Add(vm);
         Tabs.Add(vm);
         RemoveScannerCommand.NotifyCanExecuteChanged();
@@ -196,5 +201,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         await Remote.DisposeAsync();   // stop serving browsers before the scanners go away
         _bridge.Dispose();
         foreach (var s in Scanners.ToList()) await s.DisposeAsync();
+        Aprs.Dispose();
     }
 }

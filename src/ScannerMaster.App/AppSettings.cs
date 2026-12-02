@@ -22,6 +22,9 @@ public sealed class ScannerSettings
     public string AudioSource { get; set; } = "none";
     public bool RecordCalls { get; set; } = true;
     public bool MonitorAudio { get; set; }
+
+    /// <summary>Decode APRS / 1200-baud packet from this scanner's audio.</summary>
+    public bool DecodeAprs { get; set; }
 }
 
 /// <summary>Web remote access. Off by default; the access code is generated on first use.</summary>

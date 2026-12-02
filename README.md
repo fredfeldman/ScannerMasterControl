@@ -16,6 +16,7 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 - **Multiple scanners:** an Overview tab with a live tile for each scanner and a combined call log.
 - **Web remote access:** control and monitor from a phone, tablet or another PC on your network, in any browser.
 - **Frequency lists:** keep your own lists, import and export CSV, copy favorites lists from the scanner, and write lists to its microSD card.
+- **APRS decoder:** decodes APRS / 1200-baud packet from the scanner's audio, live or from recordings, with a packet log and a list of stations heard.
 - **Card backup and restore:** save and restore the scanner's favorites and settings, and export or import the app's scanner profiles.
 - **Robust connection:** it reconnects automatically after a USB unplug or network drop, and releases the scanner cleanly when you close it.
 
@@ -60,6 +61,23 @@ The **Frequency lists** tab keeps your own channel lists, saved automatically.
 
 **Scanner profiles:** on the Overview tab, **Export profiles…** saves the app's scanner setups (connection, audio and recording options) to a `.smcprofiles.json` file, and **Import profiles…** adds them on another PC.
 
+### APRS
+
+The **APRS** tab decodes APRS (1200-baud AFSK packet radio) from scanner audio.
+
+1. On a scanner's tab, choose an audio source and tick **Decode APRS**. The audio bar shows how many packets have come in.
+2. Hold the scanner on the APRS frequency (**144.390 MHz** in North America, 144.800 MHz in Europe). If the scanner keeps scanning, packets get cut off.
+3. Packets appear in the **APRS** tab: positions (including Mic-E and compressed), weather, objects and items, messages and status. **Stations heard** shows the latest from each station.
+
+| Task | How |
+|---|---|
+| Decode a recording | **Decode audio files…** (WAV or MP3, such as the app's call recordings) |
+| See where a station is | Select it, then **Show on map** (OpenStreetMap) or **aprs.fi** |
+| Search | Type a callsign, path or text in the filter box |
+| Save | **Export CSV…**. Packets are kept in `aprs.db` beside the call log. |
+
+**Audio quality:** both audio sources work. The SDS200 network stream is 8 kHz; the decoder upsamples it to 16 kHz internally. Line in is captured at 16 kHz. Set the scanner's volume so the audio doesn't clip. Only 1200-baud packet is decoded; 9600-baud packet needs unfiltered receiver audio, which the SDS doesn't provide.
+
 ### Web remote access (phone, tablet, PC)
 
 <img src="docs/remote-phone.jpg" width="220" alt="Remote on a phone" /> <img src="docs/remote-tablet.jpg" width="330" alt="Remote on a tablet" />
@@ -93,6 +111,7 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 |---|---|---|
 | Settings | `%AppData%\ScannerMasterControl\settings.json` | `data\settings.json` |
 | Call log | `%LocalAppData%\ScannerMasterControl\calls.db` | `data\calls.db` |
+| APRS packets | `%LocalAppData%\ScannerMasterControl\aprs.db` | `data\aprs.db` |
 | Logs | `%LocalAppData%\ScannerMasterControl\logs\` | `data\logs\` |
 | Recordings | `Music\ScannerMasterControl\` | `data\recordings\` |
 
@@ -132,6 +151,7 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network. The following are **not yet confirmed on hardware**:
 - SDS200 network audio. The scanner tested refused RTSP after its first connection; the client is tested against a simulated server.
 - Line-in recording on real scanner audio.
+- APRS decoding on real scanner audio. The decoder is tested with generated signals, including noise, de-emphasis and 8 kHz audio.
 - An SDS100.
 - Key codes other than Func.
 - Switching favorites quick keys from the app.

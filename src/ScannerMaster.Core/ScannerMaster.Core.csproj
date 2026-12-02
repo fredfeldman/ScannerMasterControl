@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Uniden.Session\Uniden.Session.csproj" />
+    <ProjectReference Include="..\ScannerMaster.Aprs\ScannerMaster.Aprs.csproj" />
   </ItemGroup>
 
   <ItemGroup>
