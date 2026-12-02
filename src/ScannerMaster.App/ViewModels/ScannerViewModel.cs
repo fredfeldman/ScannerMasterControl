@@ -682,6 +682,16 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
     }
 
+    /// <summary>The scanner's favorites lists (GLT,FL), for the Frequency lists tab.</summary>
+    public Task<GltReply> GetFavoritesListsAsync() => GetListAsync(GltListType.FavoritesLists);
+
+    /// <summary>Reads one favorites list with all its channels (walks systems and departments).</summary>
+    public Task<FrequencyList> ReadFavoritesListAsync(ScannerElement favoritesList, IProgress<string>? progress = null)
+    {
+        var session = _session ?? throw new ScannerNotConnectedException($"{Name} is not connected.");
+        return LiveListReader.ReadAsync(session, favoritesList, progress);
+    }
+
     private async Task<GltReply> GetListAsync(GltListType type, params uint[] indexes)
     {
         var session = _session ?? throw new ScannerNotConnectedException("Not connected.");

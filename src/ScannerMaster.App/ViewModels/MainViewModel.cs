@@ -27,6 +27,12 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public RemoteAccessViewModel Remote => _main.Remote;
 
+    public IRelayCommand ExportProfilesCommand => _main.ExportProfilesCommand;
+    public IRelayCommand ImportProfilesCommand => _main.ImportProfilesCommand;
+
+    /// <summary>Result of the last profile export/import.</summary>
+    [ObservableProperty] private string _status = "";
+
     [RelayCommand]
     private void Open(ScannerViewModel? scanner)
     {
@@ -71,6 +77,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _ui = ui;
         Overview = new OverviewViewModel(this);
         Tabs.Add(Overview);
+        FrequencyLists = new FrequencyListsViewModel(this);
+        Tabs.Add(FrequencyLists);
         foreach (var s in app.Scanners) AddTab(s);
         Overview.Load(log);
         _selectedTab = Scanners.Count == 1 ? Scanners[0] : Overview;
@@ -86,7 +94,63 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public OverviewViewModel Overview { get; }
 
+    public FrequencyListsViewModel FrequencyLists { get; }
+
     public ObservableCollection<ScannerViewModel> Scanners { get; } = [];
+
+    partial void OnSelectedTabChanged(object? value)
+    {
+        if (value == FrequencyLists) FrequencyLists.RefreshScannersCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void ExportProfiles()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export scanner profiles",
+            Filter = "Scanner profiles (*.smcprofiles.json)|*.smcprofiles.json",
+            FileName = "scanners" + ProfileFile.Extension,
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            ProfileFile.Save(dlg.FileName, _app.Scanners);
+            Overview.Status = $"Exported {_app.Scanners.Count} scanner profile(s) to {dlg.FileName}.";
+        }
+        catch (System.IO.IOException ex)
+        {
+            Overview.Status = $"Export failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void ImportProfiles()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Import scanner profiles",
+            Filter = "Scanner profiles (*.smcprofiles.json)|*.smcprofiles.json;*.json",
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var imported = ProfileFile.Load(dlg.FileName, _app.Scanners.Select(s => s.Name));
+            foreach (var s in imported)
+            {
+                _app.Scanners.Add(s);
+                AddTab(s);
+            }
+            _app.Save();
+            Overview.Status = imported.Count == 0
+                ? "The file has no scanner profiles."
+                : $"Imported {imported.Count} scanner profile(s): {string.Join(", ", imported.Select(s => s.Name))}.";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or FormatException)
+        {
+            Overview.Status = $"Import failed: {ex.Message}";
+        }
+    }
 
     /// <summary>Overview first, then one tab per scanner.</summary>
     public ObservableCollection<object> Tabs { get; } = [];
@@ -128,6 +192,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        FrequencyLists.SaveAll();
         await Remote.DisposeAsync();   // stop serving browsers before the scanners go away
         _bridge.Dispose();
         foreach (var s in Scanners.ToList()) await s.DisposeAsync();

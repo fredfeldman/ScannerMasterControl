@@ -56,6 +56,12 @@
         <DockPanel Margin="0,0,0,8">
             <Button DockPanel.Dock="Right" Content="Add scanner" Command="{Binding AddScannerCommand}"
                     Style="{StaticResource AccentButtonStyle}" />
+            <Button DockPanel.Dock="Right" Content="Import profiles…" Command="{Binding ImportProfilesCommand}" Margin="0,0,8,0"
+                    ToolTip="Add scanner profiles (connection, audio and recording options) from a .smcprofiles.json file" />
+            <Button DockPanel.Dock="Right" Content="Export profiles…" Command="{Binding ExportProfilesCommand}" Margin="0,0,8,0"
+                    ToolTip="Save all scanner profiles to a file, e.g. to move them to another PC" />
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Opacity="0.7" Margin="0,0,12,0" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" MaxWidth="500" ToolTip="{Binding Status}" />
             <TextBlock Text="Scanners" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
             <TextBlock Text="Click a scanner to open its tab." Opacity="0.6" Margin="12,0,0,0" VerticalAlignment="Center" />
         </DockPanel>

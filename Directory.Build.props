@@ -1,7 +1,7 @@
 <Project>
   <!-- Shared by every project in the solution. Bump Version for each release. -->
   <PropertyGroup>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>Scanner Master Control</Product>
     <Company>Scanner Master Control</Company>
     <Copyright>Copyright © 2026</Copyright>

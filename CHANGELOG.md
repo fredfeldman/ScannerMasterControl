@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.2.0 (2026-12-01)
+
+### Frequency lists (new tab)
+- **My lists:** create, rename, duplicate and delete lists, and edit channels in a grid (system, department, name, conventional or talkgroup, frequency, TGID, modulation, service, avoid, notes). Lists are saved automatically, and deleting one sends it to the Recycle Bin.
+- **Import and export CSV or JSON.**
+  - CSV columns are matched by header name, including RadioReference-style exports ("Alpha Tag", "Mode", "Tag").
+  - Frequencies can be given in MHz, kHz or Hz.
+  - Bad rows are skipped and reported.
+- **Read a favorites list from a connected scanner** (USB or network) into My lists, with all its systems, departments, talkgroups and frequencies.
+
+### Scanner microSD card (Mass Storage mode or a card reader)
+Tested on an SDS200 card: all 10 favorites lists read correctly, and a list written by the app shows up and scans on the scanner.
+- **Find card** detects the scanner's `BCDx36HP` folder on any drive.
+- **Back up / Restore** the favorites lists and settings (`profile.cfg`) as a .zip. The HPDB database and recordings are left alone. Restore backs the card up automatically first.
+- **Copy a card favorites list** into My lists.
+- **Write a list to the card** as a new favorites list. Conventional channels only; talkgroups need trunked sites.
+  - The record layout is copied from a conventional list already on the card, so it matches your scanner's firmware.
+  - Tone squelch and location limits are cleared.
+  - The card is backed up first.
+  - If there's no conventional list to copy from, it refuses rather than guessing.
+
+### Scanner profiles
+- **Export profiles… / Import profiles…** on the Overview tab: save the app's scanner setups (connection, audio and recording options) to a `.smcprofiles.json` file and load them on another PC. Imported profiles get new IDs and unique names.
+
+### Fixes
+- Icon-only buttons and the volume/squelch sliders now have accessible names (screen readers, UI Automation).
+- The browser's favorites-list pickers skip pseudo-lists ("Full Database", "Search with Scan").
+- Restore refuses a backup with a file path that would land outside the favorites folder.
+
 ## 1.1.0 (2026-12-01)
 
 ### Web remote access

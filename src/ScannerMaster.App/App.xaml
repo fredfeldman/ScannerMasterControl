@@ -8,6 +8,7 @@
         <local:BoolToVisibilityConverter x:Key="BoolToVis" />
         <local:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True" />
         <local:EmptyToCollapsedConverter x:Key="EmptyToCollapsed" />
+        <local:NullToFalseConverter x:Key="NullToFalse" />
 
         <!-- Scanner LCD palette -->
         <SolidColorBrush x:Key="LcdBackground" Color="#0B0D0A" />

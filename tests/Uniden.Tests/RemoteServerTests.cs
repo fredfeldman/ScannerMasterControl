@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ScannerMaster.Remote;
@@ -44,6 +45,7 @@ internal sealed class FakeBackend : IRemoteBackend
     public void RaiseCall(RemoteCall c) => CallLogged?.Invoke(c);
 }
 
+[Collection(NetworkTestCollection.Name)]
 public sealed class RemoteServerTests : IAsyncLifetime
 {
     private const string Code = "ABCD2345";

@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- References the WPF app for its non-UI helpers (ProfileFile). -->
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +18,9 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <!-- UseWPF drops these from the implicit usings. -->
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
@@ -30,6 +35,7 @@
     <ProjectReference Include="..\..\src\ScannerMaster.Core\ScannerMaster.Core.csproj" />
     <ProjectReference Include="..\..\src\Uniden.Audio\Uniden.Audio.csproj" />
     <ProjectReference Include="..\..\src\ScannerMaster.Remote\ScannerMaster.Remote.csproj" />
+    <ProjectReference Include="..\..\src\ScannerMaster.App\ScannerMaster.App.csproj" />
   </ItemGroup>
 
 </Project>

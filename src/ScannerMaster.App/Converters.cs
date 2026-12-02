@@ -16,6 +16,15 @@ public sealed class BoolToVisibilityConverter : IValueConverter
         (value is Visibility.Visible) ^ Invert;
 }
 
+/// <summary>null → false, anything else → true (enable controls when something is selected).</summary>
+public sealed class NullToFalseConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is not null;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>Collapses empty strings so separators don't show around missing fields.</summary>
 public sealed class EmptyToCollapsedConverter : IValueConverter
 {

@@ -15,6 +15,8 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 - **Favorites browser:** explore the scanner's favorites lists, systems, departments, sites, talkgroups and frequencies, read live from the scanner.
 - **Multiple scanners:** an Overview tab with a live tile for each scanner and a combined call log.
 - **Web remote access:** control and monitor from a phone, tablet or another PC on your network, in any browser.
+- **Frequency lists:** keep your own lists, import and export CSV, copy favorites lists from the scanner, and write lists to its microSD card.
+- **Card backup and restore:** save and restore the scanner's favorites and settings, and export or import the app's scanner profiles.
 - **Robust connection:** it reconnects automatically after a USB unplug or network drop, and releases the scanner cleanly when you close it.
 
 ## Getting started
@@ -39,6 +41,24 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 | Console | Send any command (e.g. `MDL`, `GLT,SYS,14`) and see every reply |
 
 **Overview** shows every scanner at a glance and all calls combined. **Add scanner** creates another tab, and the × on a tab removes that scanner. Its logged calls are kept.
+
+### Frequency lists
+
+The **Frequency lists** tab keeps your own channel lists, saved automatically.
+
+| Task | How |
+|---|---|
+| New list / edit | **New**, then **Add channel** and type in the grid (frequency in MHz). Rename it in the box above the grid. |
+| Import a CSV | **Import file…**. Columns are matched by header: Frequency (or Freq), Name (or Alpha Tag), System, Department, Type, TGID, Modulation (or Mode), Service (or Tag), Avoid, Notes. RadioReference CSV exports work. |
+| Export | **Export…** to CSV (opens in Excel) or `.smclist.json` |
+| Copy from the scanner | Connect the scanner, then **Load favorites lists**, pick one, and **Copy to My lists** |
+| Scanner card | Set the scanner's USB mode to **Mass Storage** (or put the card in a reader), then **Find card** |
+| Back up / restore the scanner | **Back up…** saves favorites lists and settings (`profile.cfg`) to a .zip. **Restore…** puts them back after backing up the current state. The database and recordings are left alone. |
+| Write a list to the scanner | Select a list, then **Write selected list to card…**. It's added as a new favorites list (conventional channels only) and the card is backed up first. Switch the scanner back out of Mass Storage mode afterwards. |
+
+**Writing to the card:** the app copies the file layout from a conventional favorites list already on your card, such as an FRS/GMRS list. It changes only names, frequencies, modulation and avoid, and clears tone squelch and location limits. If the card has no conventional list to copy from, it refuses. Backups are kept in `%LocalAppData%\ScannerMasterControl\card-backups`.
+
+**Scanner profiles:** on the Overview tab, **Export profiles…** saves the app's scanner setups (connection, audio and recording options) to a `.smcprofiles.json` file, and **Import profiles…** adds them on another PC.
 
 ### Web remote access (phone, tablet, PC)
 

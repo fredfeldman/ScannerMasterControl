@@ -17,6 +17,9 @@
         <DataTemplate DataType="{x:Type vm:ScannerViewModel}">
             <views:ScannerView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:FrequencyListsViewModel}">
+            <views:FrequencyListsView />
+        </DataTemplate>
     </Window.Resources>
 
     <TabControl ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" Padding="0">
@@ -27,6 +30,9 @@
                     <ContentControl.Resources>
                         <DataTemplate DataType="{x:Type vm:OverviewViewModel}">
                             <TextBlock Text="Overview" />
+                        </DataTemplate>
+                        <DataTemplate DataType="{x:Type vm:FrequencyListsViewModel}">
+                            <TextBlock Text="Frequency lists" />
                         </DataTemplate>
                         <DataTemplate DataType="{x:Type vm:ScannerViewModel}">
                             <StackPanel Orientation="Horizontal">
@@ -49,7 +55,7 @@
                                     </Ellipse.Style>
                                 </Ellipse>
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                                <Button Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"
+                                <Button Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" FontSize="9"
                                         Padding="4,2" MinWidth="0" MinHeight="0" Margin="8,0,0,0" Background="Transparent" BorderThickness="0"
                                         ToolTip="Remove this scanner (disconnects it; its logged calls are kept)"
                                         Command="{Binding DataContext.RemoveScannerCommand, RelativeSource={RelativeSource AncestorType=Window}}"

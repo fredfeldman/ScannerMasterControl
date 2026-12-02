@@ -21,7 +21,7 @@
 
                 <ComboBox Width="300" ItemsSource="{Binding Ports}" SelectedItem="{Binding SelectedPort}"
                           Visibility="{Binding UseNetwork, Converter={StaticResource InverseBoolToVis}}" />
-                <Button Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Refresh ports"
+                <Button Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" ToolTip="Refresh ports"
                         Command="{Binding RefreshPortsCommand}" Margin="4,0,0,0"
                         Visibility="{Binding UseNetwork, Converter={StaticResource InverseBoolToVis}}" />
 
@@ -73,7 +73,7 @@
                 <TextBlock Text="Audio" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0" />
                 <ComboBox Width="300" ItemsSource="{Binding AudioOptions}" SelectedItem="{Binding SelectedAudio}"
                           ToolTip="Network stream: SDS200 over Ethernet. Line in: scanner speaker/line out cabled to a PC input." />
-                <Button Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Refresh audio devices"
+                <Button Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" ToolTip="Refresh audio devices"
                         Command="{Binding RefreshAudioOptionsCommand}" Margin="4,0,0,0" />
                 <CheckBox Content="Record calls" IsChecked="{Binding RecordCalls}" Margin="14,0,0,0" MinWidth="0"
                           ToolTip="Save each call as a WAV file and link it in the call log" />
@@ -81,7 +81,7 @@
                           ToolTip="Play the audio source through this PC's speakers" />
                 <Button Content="Folder…" Command="{Binding ChooseRecordingFolderCommand}" Margin="8,0,0,0"
                         ToolTip="{Binding RecordingFolder}" />
-                <Button Content="&#xE838;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Command="{Binding OpenRecordingFolderCommand}"
+                <Button Content="&#xE838;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" Command="{Binding OpenRecordingFolderCommand}"
                         Margin="4,0,0,0" ToolTip="Open the recordings folder" />
             </StackPanel>
             <TextBlock Text="{Binding AudioStatus}" VerticalAlignment="Center" Margin="14,0,0,0" Opacity="0.8"
@@ -205,11 +205,11 @@
                         <RowDefinition />
                     </Grid.RowDefinitions>
                     <TextBlock Text="Volume" VerticalAlignment="Center" />
-                    <Slider Grid.Column="1" Minimum="0" Maximum="29" IsSnapToTickEnabled="True" TickFrequency="1"
+                    <Slider AutomationProperties.Name="Volume" Grid.Column="1" Minimum="0" Maximum="29" IsSnapToTickEnabled="True" TickFrequency="1"
                             Value="{Binding Volume, Delay=300}" ToolTip="Range 0-29 is assumed; the scanner replies NG if out of range" />
                     <TextBlock Grid.Column="2" Text="{Binding Volume}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                     <TextBlock Grid.Row="1" Text="Squelch" VerticalAlignment="Center" />
-                    <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="19" IsSnapToTickEnabled="True" TickFrequency="1"
+                    <Slider AutomationProperties.Name="Squelch" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="19" IsSnapToTickEnabled="True" TickFrequency="1"
                             Value="{Binding Squelch, Delay=300}" ToolTip="Range 0-19 is assumed; the scanner replies NG if out of range" />
                     <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Squelch}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                 </Grid>
@@ -331,9 +331,11 @@
                                             <Button.Style>
                                                 <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                                     <Setter Property="Content" Value="&#xE768;" />
+                                                    <Setter Property="AutomationProperties.Name" Value="Play recording" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsPlaying}" Value="True">
                                                             <Setter Property="Content" Value="&#xE71A;" />
+                                                            <Setter Property="AutomationProperties.Name" Value="Stop" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -371,7 +373,7 @@
                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
                         <StackPanel>
                             <DockPanel>
-                                <Button DockPanel.Dock="Right" Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                <Button DockPanel.Dock="Right" Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"
                                         Command="{Binding RefreshQuickKeysCommand}" ToolTip="Re-read quick keys (FQK)" />
                                 <TextBlock Text="Favorites quick keys" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding QuickKeysStatus}" Opacity="0.7" Margin="12,0,0,0" VerticalAlignment="Center"

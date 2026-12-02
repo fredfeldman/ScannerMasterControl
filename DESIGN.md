@@ -121,6 +121,18 @@ The status-push delay (≈ the interval) is why the recorder keeps 0.75 s of aud
 - **QR code:** `http://<lan-ip>:<port>/#code=<code>`. The fragment never reaches the server; the page signs in with it, then removes it from the address bar.
 - **Scanner IDs:** scanners are identified by `ScannerSettings.Id`, a stable random ID, so renaming a scanner doesn't break open pages.
 
+## Frequency lists and the microSD card
+
+- **`FrequencyList`** (Core): entries with system, department, name, kind (conventional or talkgroup), Hz or TGID, modulation, service, avoid and notes.
+  - Saved as JSON (`lists\*.smclist.json` in the data folder) or CSV.
+  - The CSV reader matches columns by header aliases, accepts MHz/kHz/Hz, and skips bad rows with warnings.
+- **`LiveListReader`:** reads a favorites list over GLT, walking SYS → DEPT → TGID or CFREQ. Pseudo-lists (index ≥ 0xF0000000) aren't offered.
+- **`ScannerCard`:** works on `<drive>\BCDx36HP`, with `profile.cfg` and `favorites_lists\` (or Sentinel's `FavoriteLists\`) holding `f_list.cfg` and `f_NNNNNN.hpd`. Files are ASCII and tab-separated, and every record has the same first five fields: type, own id, parent id, name, avoid. The id fields are often blank: files the scanner writes itself leave them empty, and Sentinel's ids don't link systems to groups anyway. A record belongs to the system or group above it in the file. Each system line is followed by a `DQKs_Status` line (department quick keys).
+  - **Reading:** `C-Freq` gives name, avoid, Hz and modulation; `TGID` gives name, avoid and TGID. System and department come from the nearest `Conventional`/`Trunk` and `C-Group`/`T-Group` line above. Checked on a real SDS200 card: all 10 lists (about 5,200 talkgroups and 470 frequencies) read with matching record counts.
+  - **Writing:** a new conventional list copies the header and the `Conventional`, `DQKs_Status`, `C-Group` and `C-Freq` lines from an existing conventional list on the card, preferring one the scanner wrote itself (blank ids). It sanity-checks that layout (On/Off avoid, Hz in range), then blanks the ids, sets names, avoid, Hz and modulation, and clears the system's quick key and number tag, the audio option (tone/NAC) and the group's location (lat/lon/range = 0). It appends an `F-List` line copied from an existing one with location control off, monitor on, and no list, startup or system quick keys. Names are limited to 32 printable ASCII characters. Restore refuses zip entries that would land outside the favorites folder.
+  - **Safety:** every write and restore takes a zip backup first. Files are written to `.tmp` and then renamed.
+  - **Status:** these layouts were verified against Uniden `.hpd` files found on this PC (HomePatrol/BCDx36HP formats), **not yet against an SDS200 card**.
+
 ## Serial robustness
 
 A wedged SDS200 USB endpoint was seen on 2026-12-01: the COM port enumerated fine, but writes never completed. `SerialPort.Open` can block indefinitely, and `BaseStream.WriteAsync` ignores `WriteTimeout`. So `SerialTransport`:

@@ -202,6 +202,7 @@ internal sealed class FakeRtspServer : IAsyncDisposable
     }
 }
 
+[Collection(NetworkTestCollection.Name)]
 public class RtspClientTests
 {
     private static async Task<(List<short> Samples, RtspAudioSource Src, FakeRtspServer Server)> StreamAsync(bool refuseTcp, int packets)
