@@ -27,8 +27,6 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
    - For an SDS200 on your network, choose **Network** and press **Find**, or type its IP address.
 3. Run `ScannerMasterControl.exe`. The Uniden COM port is picked automatically. Press **Connect**.
 
-![Scanner tab](docs/app-phase3.jpg)
-
 ### Scanner tabs
 
 | Area | What it does |
