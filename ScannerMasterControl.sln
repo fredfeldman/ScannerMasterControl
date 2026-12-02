@@ -27,6 +27,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScannerMaster.Remote", "src
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScannerMaster.Aprs", "src\ScannerMaster.Aprs\ScannerMaster.Aprs.csproj", "{F7D57AD8-6A85-4225-8F8E-D00998728F76}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Uniden.Simulator", "src\Uniden.Simulator\Uniden.Simulator.csproj", "{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -157,6 +159,18 @@ Global
 		{F7D57AD8-6A85-4225-8F8E-D00998728F76}.Release|x64.Build.0 = Release|Any CPU
 		{F7D57AD8-6A85-4225-8F8E-D00998728F76}.Release|x86.ActiveCfg = Release|Any CPU
 		{F7D57AD8-6A85-4225-8F8E-D00998728F76}.Release|x86.Build.0 = Release|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Debug|x64.Build.0 = Debug|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Debug|x86.Build.0 = Debug|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Release|x64.ActiveCfg = Release|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Release|x64.Build.0 = Release|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Release|x86.ActiveCfg = Release|Any CPU
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -172,5 +186,6 @@ Global
 		{C78F99F1-A35B-4E08-AC64-0A5934B01ABA} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{5C6B6D9E-34EF-4518-B48C-D5362E1E4FFF} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{F7D57AD8-6A85-4225-8F8E-D00998728F76} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

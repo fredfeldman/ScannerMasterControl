@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Simulated scanners
+- **Sim SDS100** and **Sim SDS200** buttons on the Overview tab add a made-up scanner that runs inside the app, for trying features without hardware.
+  - SDS200 (base station): conventional fire and EMS, a P25 trunked system with talkgroups and unit IDs, APRS, and a spare list that isn't monitored.
+  - SDS100 (handheld): a P25 trunked city system, marine channels, APRS and a NOAA weather spare list.
+  - Calls rotate through the channels; the display, call log, favorites browser, **Copy to My lists**, keys, volume and squelch all work.
+  - **Simulated audio:** voice-like sound during calls and real 1200-baud APRS packets from invented stations on 144.390, so recording, Listen and **Decode APRS** can be tried too.
+- `smc-probe simulate` takes `--model SDS100|SDS200` and uses the same simulator.
+
 ## 1.3.0 (2026-12-02)
 
 ### APRS decoder (new tab)

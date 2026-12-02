@@ -56,6 +56,12 @@
         <DockPanel Margin="0,0,0,8">
             <Button DockPanel.Dock="Right" Content="Add scanner" Command="{Binding AddScannerCommand}"
                     Style="{StaticResource AccentButtonStyle}" />
+            <Button DockPanel.Dock="Right" Content="Sim SDS200" Command="{Binding AddSimulatorCommand}" CommandParameter="SDS200" Margin="0,0,8,0"
+                    AutomationProperties.Name="Add simulated SDS200"
+                    ToolTip="Add a simulated SDS200 (base station): made-up conventional, P25 trunked and APRS traffic with simulated audio. No hardware needed." />
+            <Button DockPanel.Dock="Right" Content="Sim SDS100" Command="{Binding AddSimulatorCommand}" CommandParameter="SDS100" Margin="0,0,8,0"
+                    AutomationProperties.Name="Add simulated SDS100"
+                    ToolTip="Add a simulated SDS100 (handheld): made-up P25 trunked, marine and APRS traffic with simulated audio. No hardware needed." />
             <Button DockPanel.Dock="Right" Content="Import profiles…" Command="{Binding ImportProfilesCommand}" Margin="0,0,8,0"
                     ToolTip="Add scanner profiles (connection, audio and recording options) from a .smcprofiles.json file" />
             <Button DockPanel.Dock="Right" Content="Export profiles…" Command="{Binding ExportProfilesCommand}" Margin="0,0,8,0"

@@ -1,0 +1,308 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security;
+
+namespace Uniden.Simulator;
+
+/// <summary>A channel in the simulated favorites: a conventional frequency or a trunked talkgroup.</summary>
+public sealed record SimChannel(string Name, string Service, long FrequencyHz, string Modulation = "NFM", int? Tgid = null, bool Aprs = false)
+{
+    public uint Index { get; internal set; }
+    public bool IsTalkgroup => Tgid is not null;
+}
+
+public sealed record SimDepartment(string Name, IReadOnlyList<SimChannel> Channels)
+{
+    public uint Index { get; internal set; }
+}
+
+public sealed record SimSystem(string Name, IReadOnlyList<SimDepartment> Departments, string? SiteName = null, long SiteFrequencyHz = 0)
+{
+    public uint Index { get; internal set; }
+    public uint SiteIndex { get; internal set; }
+    public bool IsTrunked => SiteName is not null;
+}
+
+public sealed record SimList(string Name, bool Monitor, IReadOnlyList<SimSystem> Systems)
+{
+    public uint Index { get; internal set; }
+}
+
+/// <summary>What the simulated scanner is doing at a moment.</summary>
+public sealed record SimActivity(SimSystem System, SimDepartment Department, SimChannel Channel, bool Receiving, string? UnitId, TimeSpan CallStart, TimeSpan CallLength);
+
+/// <summary>
+/// A made-up Uniden SDS100 or SDS200 for trying the app without hardware. It answers the commands the app
+/// uses (MDL, VER, GSI, PSI, GLT, FQK, VOL, SQL, KEY…) in the scanner's own reply formats, and "receives" a
+/// call on a different favorites channel every few seconds: conventional, P25 trunked (with unit IDs) and APRS.
+/// The scene is invented (no real systems); the reply shapes follow captures from a real SDS200.
+/// Thread-safe.
+/// </summary>
+public sealed class SimulatedScanner
+{
+    public const string Sds100 = "SDS100";
+    public const string Sds200 = "SDS200";
+
+    /// <summary>The models that can be simulated.</summary>
+    public static IReadOnlyList<string> Models { get; } = [Sds100, Sds200];
+
+    private static readonly HashSet<string> NeedsArgs = ["KEY", "HLD", "AVD", "JNT", "QSH", "URC"];
+    private static readonly TimeSpan Idle = TimeSpan.FromSeconds(3);
+
+    private readonly object _lock = new();
+    private readonly Func<TimeSpan> _clock;
+    private readonly (SimSystem Sys, SimDepartment Dept, SimChannel Ch)[] _rotation;
+    private readonly string[] _quickKeys;
+    private int _volume = 10, _squelch = 3;
+
+    public SimulatedScanner(string model = Sds200, Func<TimeSpan>? clock = null)
+    {
+        Model = model.ToUpperInvariant() switch
+        {
+            Sds100 => Sds100,
+            Sds200 => Sds200,
+            _ => throw new ArgumentException($"Unknown model '{model}'. Use {string.Join(" or ", Models)}.", nameof(model)),
+        };
+        var sw = Stopwatch.StartNew();
+        _clock = clock ?? (() => sw.Elapsed);
+        Lists = Model == Sds100 ? HandheldScene() : BaseStationScene();
+        AssignIndexes(Lists);
+        _rotation = Lists.Where(l => l.Monitor)
+            .SelectMany(l => l.Systems.SelectMany(s => s.Departments.SelectMany(d => d.Channels.Select(c => (s, d, c)))))
+            .ToArray();
+        // Quick key 1 on (the scanned list), 2 off (the spare list), the rest unassigned.
+        _quickKeys = Enumerable.Range(0, 100).Select(i => i switch { 1 => "1", 2 => "2", _ => "0" }).ToArray();
+    }
+
+    public string Model { get; }
+
+    public string Version => "1.00.00";
+
+    public IReadOnlyList<SimList> Lists { get; }
+
+    public int Volume { get { lock (_lock) return _volume; } }
+
+    public int Squelch { get { lock (_lock) return _squelch; } }
+
+    // ------------------------------------------------------------------ the scene
+
+    private static List<SimList> BaseStationScene() =>
+    [
+        new("Sim Base Station", true,
+        [
+            new("Sim County",
+            [
+                new("Fire", [new("Fire Dispatch", "Fire Dispatch", 154_430_000), new("Fireground", "Fire-Tac", 154_280_000)]),
+                new("EMS", [new("EMS Dispatch", "EMS Dispatch", 155_340_000)]),
+            ]),
+            new("Sim Regional P25",
+            [
+                new("Police", [new("PD Dispatch", "Law Dispatch", 0, Tgid: 1001), new("PD Tac 1", "Law Tac", 0, Tgid: 1002)]),
+                new("Public Works", [new("Streets", "Public Works", 0, Tgid: 1101)]),
+            ], SiteName: "Sim Simulcast", SiteFrequencyHz: 851_012_500),
+            new("Ham Radio", [new("APRS", [new("APRS 144.390", "Ham", 144_390_000, "FM", Aprs: true)])]),
+        ]),
+        new("Sim Spare", false,
+        [
+            new("Sim Airport", [new("Tower", [new("Tower", "Aircraft", 119_100_000, "AM")])]),
+        ]),
+    ];
+
+    private static List<SimList> HandheldScene() =>
+    [
+        new("Sim Handheld", true,
+        [
+            new("Sim City P25",
+            [
+                new("City PD", [new("PD Main", "Law Dispatch", 0, Tgid: 2001), new("PD Car-to-Car", "Law Talk", 0, Tgid: 2002)]),
+                new("City Fire", [new("Fire Main", "Fire Dispatch", 0, Tgid: 2101)]),
+            ], SiteName: "Sim City Site", SiteFrequencyHz: 770_506_250),
+            new("Sim Marine", [new("Marine", [new("Ch 16", "Marine", 156_800_000, "FM"), new("Ch 22A", "Marine", 157_100_000, "FM")])]),
+            new("Ham Radio", [new("APRS", [new("APRS 144.390", "Ham", 144_390_000, "FM", Aprs: true)])]),
+        ]),
+        new("Sim Spare", false,
+        [
+            new("Sim Weather", [new("NOAA", [new("WX 162.550", "Weather", 162_550_000, "FM")])]),
+        ]),
+    ];
+
+    private static void AssignIndexes(IReadOnlyList<SimList> lists)
+    {
+        uint next = 10;
+        for (var i = 0; i < lists.Count; i++)
+        {
+            lists[i].Index = (uint)(i * 2);
+            foreach (var s in lists[i].Systems)
+            {
+                s.Index = next++;
+                if (s.IsTrunked) s.SiteIndex = next++;
+                foreach (var d in s.Departments)
+                {
+                    d.Index = next++;
+                    foreach (var c in d.Channels) c.Index = next++;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ timing
+
+    private static TimeSpan CallLength(SimChannel c) => c.Aprs ? TimeSpan.FromSeconds(1.5) : TimeSpan.FromSeconds(5);
+
+    /// <summary>What is on the "screen" now: each favorites channel in turn gets a call, then a short idle gap.</summary>
+    public SimActivity Now()
+    {
+        var cycle = _rotation.Sum(r => (CallLength(r.Ch) + Idle).Ticks);
+        var t = _clock().Ticks;
+        var round = t / cycle;
+        var pos = t % cycle;
+        var start = round * cycle;
+        for (var i = 0; i < _rotation.Length; i++)
+        {
+            var (sys, dept, ch) = _rotation[i];
+            var len = CallLength(ch).Ticks;
+            if (pos < len + Idle.Ticks)
+            {
+                var receiving = pos < len;
+                // A different (but repeatable) talking unit for each trunked call.
+                var unit = ch.IsTalkgroup ? (7_000_000 + ch.Tgid!.Value * 10 + (int)((round + i) % 7)).ToString(CultureInfo.InvariantCulture) : null;
+                return new SimActivity(sys, dept, ch, receiving, unit, TimeSpan.FromTicks(start), TimeSpan.FromTicks(len));
+            }
+            pos -= len + Idle.Ticks;
+            start += len + Idle.Ticks;
+        }
+        throw new InvalidOperationException("unreachable");
+    }
+
+    // ------------------------------------------------------------------ commands
+
+    /// <summary>
+    /// Replies to one command line (without its CR), each reply exactly as the scanner sends it
+    /// (plain "CMD,..\r" or "CMD,&lt;XML&gt;,\r&lt;xml…&gt;"). GLT can produce several pages.
+    /// </summary>
+    public IReadOnlyList<string> Handle(string command)
+    {
+        var parts = command.Split(',');
+        var name = parts[0].Trim().ToUpperInvariant();
+        lock (_lock)
+        {
+            switch (name)
+            {
+                case "MDL": return [$"MDL,{Model}\r"];
+                case "VER": return [$"VER,Version {Version}\r"];
+                case "VOL":
+                    if (parts.Length > 1 && int.TryParse(parts[1], out var v)) { _volume = Math.Clamp(v, 0, 29); return ["VOL,OK\r"]; }
+                    return [$"VOL,{_volume}\r"];
+                case "SQL":
+                    if (parts.Length > 1 && int.TryParse(parts[1], out var q)) { _squelch = Math.Clamp(q, 0, 19); return ["SQL,OK\r"]; }
+                    return [$"SQL,{_squelch}\r"];
+                case "GSI": return [Xml("GSI", StatusXml())];
+                case "PSI": return ["PSI,OK\r"];
+                case "GLT": return GltPages(parts).Select(p => Xml("GLT", p)).ToList();
+                case "FQK":
+                    if (parts.Length > 1)
+                    {
+                        for (var i = 0; i < Math.Min(100, parts.Length - 1); i++) _quickKeys[i] = parts[i + 1];
+                        return ["FQK,OK\r"];
+                    }
+                    return ["FQK," + string.Join(',', _quickKeys) + "\r"];
+                case "KEY" or "HLD" or "AVD" or "JNT" or "QSH" or "URC" when parts.Length > 1:
+                    return [$"{name},OK\r"];
+                default:
+                    return [NeedsArgs.Contains(name) ? $"{name},NG\r" : "ERR\r"];
+            }
+        }
+    }
+
+    /// <summary>A status push (what PSI sends every interval).</summary>
+    public string Push()
+    {
+        lock (_lock) return Xml("PSI", StatusXml());
+    }
+
+    private static string Xml(string cmd, string xml) => $"{cmd},<XML>,\r{xml}";
+
+    private static string A(string s) => SecurityElement.Escape(s);
+
+    private static string Mhz(long hz) => $" {(hz / 1e6).ToString("F6", CultureInfo.InvariantCulture)}MHz";
+
+    private string StatusXml()
+    {
+        var a = Now();
+        var list = Lists.First(l => l.Monitor);
+        var rx = a.Receiving;
+        var sys = a.System;
+        var lines = new List<string>
+        {
+            """<?xml version="1.0" encoding="utf-8"?>""",
+            $"""<ScannerInfo Mode="{(sys.IsTrunked ? "Trunk Scan" : "Conventional Scan")}" V_Screen="{(sys.IsTrunked ? "trunk_scan" : "conventional_scan")}">""",
+            $"""<MonitorList Name="{A(list.Name)}" Index="{list.Index}" ListType="FL" Q_Key="1" N_Tag="None" />""",
+            $"""<System Name="{A(sys.Name)}" Index="{sys.Index}" Avoid="Off" SystemType="{(sys.IsTrunked ? "P25 Trunk" : "Conventional")}" Q_Key="0" N_Tag="None" Hold="Off" />""",
+            rx ? $"""<Department Name="{A(a.Department.Name)}" Index="{a.Department.Index}" Avoid="Off" Q_Key="0" Hold="Off" />"""
+               : """<Department Index="4294967295" Avoid="Off" Q_Key="0" Hold="Off" />""",
+        };
+        if (sys.IsTrunked)
+        {
+            lines.Add(rx
+                ? $"""<TGID Name="{A(a.Channel.Name)}" Index="{a.Channel.Index}" Avoid="Off" TGID="TGID:{a.Channel.Tgid}" SetSlot="Slot Any" RecSlot="Slot None" N_Tag="None" Hold="Off" SvcType="{A(a.Channel.Service)}" P_Ch="Off" LVL="0" />"""
+                : """<TGID Index="4294967295" Avoid="Off" TGID="TGID: ---" SetSlot="Slot Any" RecSlot="Slot None" N_Tag="None" Hold="Off" P_Ch="Off" LVL="0" />""");
+            lines.Add(rx && a.UnitId is { } uid ? $"""<UnitID U_Id="UID:{uid}" />""" : "<UnitID />");
+            lines.Add($"""<Site Name="{A(sys.SiteName!)}" Index="{sys.SiteIndex}" Avoid="Off" Q_Key="None" Hold="Off" Mod="NFM" />""");
+            lines.Add($"""<SiteFrequency Freq="{Mhz(sys.SiteFrequencyHz)}" IFX="Off" SAS="NAC 293h" SAD="NAC 293h" />""");
+        }
+        else
+        {
+            lines.Add(rx
+                ? $"""<ConvFrequency Name="{A(a.Channel.Name)}" Index="{a.Channel.Index}" Avoid="Off" Freq="{Mhz(a.Channel.FrequencyHz)}" Mod="{a.Channel.Modulation}" N_Tag="None" Hold="Off" SvcType="{A(a.Channel.Service)}" P_Ch="Off" SAS="All" SAD="none" LVL="0" IFX="Off" />"""
+                : """<ConvFrequency Index="4294967295" Avoid="Off" />""");
+        }
+        var t = _clock();
+        var rssi = rx ? -55 - (int)(t.TotalSeconds * 7 % 30) : -999;
+        var sig = rx ? 5 - (-55 - rssi) / 8 : 0;
+        var p25 = sys.IsTrunked ? (rx ? "PT1" : "Data") : "None";
+        lines.Add($"""<Property F="Off" VOL="{_volume}" SQL="{_squelch}" Sig="{sig}" Att="Off" Rec="Off" KeyLock="Off" P25Status="{p25}" Mute="{(rx ? "Unmute" : "Mute")}" Backlight="100" A_Led="Off" Dir="Up" Rssi="{rssi}" />""");
+        lines.Add("<ViewDescription>");
+        if (!rx && sys.IsTrunked) lines.Add("""<OverWrite Text="ID Scanning..." />""");
+        lines.Add("</ViewDescription>");
+        lines.Add("</ScannerInfo>");
+        return string.Join("\r", lines) + "\r";
+    }
+
+    private IEnumerable<string> GltPages(string[] parts)
+    {
+        static string Page(int no, bool eot, IEnumerable<string> items) =>
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r<GLT>\r" + string.Concat(items.Select(i => "  " + i + "\r")) +
+            $"  <Footer No=\"{no}\" EOT=\"{(eot ? 1 : 0)}\"/>\r</GLT>\r";
+
+        // Like the real scanner, a long list streams as several pages after one request (EOT="1" on the last).
+        static IEnumerable<string> Pages(List<string> items, int perPage = 2)
+        {
+            if (items.Count == 0) { yield return Page(1, true, []); yield break; }
+            var pages = (items.Count + perPage - 1) / perPage;
+            for (var p = 0; p < pages; p++) yield return Page(p + 1, p == pages - 1, items.Skip(p * perPage).Take(perPage));
+        }
+
+        var type = parts.Length > 1 ? parts[1].Trim().ToUpperInvariant() : "";
+        uint? arg = parts.Length > 2 && uint.TryParse(parts[2], out var x) ? x : null;
+        var systems = Lists.SelectMany(l => l.Systems).ToList();
+        var depts = systems.SelectMany(s => s.Departments.Select(d => (s, d))).ToList();
+
+        var items = type switch
+        {
+            "FL" => Lists.Select((l, i) =>
+                $"""<FL Index="{l.Index}" Name="{A(l.Name)}" Monitor="{(l.Monitor ? "On" : "Off")}" Q_Key="{i + 1}" N_Tag="None" />""").ToList(),
+            "SYS" => Lists.Where(l => l.Index == arg).SelectMany(l => l.Systems).Select(s =>
+                $"""<SYS Index="{s.Index}" Name="{A(s.Name)}" Avoid="Off" Type="{(s.IsTrunked ? "P25 Trunk" : "Conventional")}" Q_Key="None" N_Tag="None" />""").ToList(),
+            "DEPT" => systems.Where(s => s.Index == arg).SelectMany(s => s.Departments).Select(d =>
+                $"""<DEPT Index="{d.Index}" Name="{A(d.Name)}" Avoid="Off" Q_Key="None" />""").ToList(),
+            "SITE" => systems.Where(s => s.Index == arg && s.IsTrunked).Select(s =>
+                $"""<SITE Index="{s.SiteIndex}" Name="{A(s.SiteName!)}" Avoid="Off" Q_Key="None" />""").ToList(),
+            "CFREQ" => depts.Where(p => p.d.Index == arg).SelectMany(p => p.d.Channels).Where(c => !c.IsTalkgroup).Select(c =>
+                $"""<CFREQ Index="{c.Index}" Name="{A(c.Name)}" Avoid="Off" Freq="{Mhz(c.FrequencyHz)}" Mod="{c.Modulation}" SvcType="{A(c.Service)}" N_Tag="None" />""").ToList(),
+            "TGID" => depts.Where(p => p.d.Index == arg).SelectMany(p => p.d.Channels).Where(c => c.IsTalkgroup).Select(c =>
+                $"""<TGID Index="{c.Index}" Name="{A(c.Name)}" Avoid="Off" TGID="{c.Tgid}" AudioType="Digital" SvcType="{A(c.Service)}" N_Tag="None" />""").ToList(),
+            _ => [],
+        };
+        return Pages(items);
+    }
+}

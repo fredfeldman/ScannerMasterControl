@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Uniden.Audio\Uniden.Audio.csproj" />
     <ProjectReference Include="..\ScannerMaster.Remote\ScannerMaster.Remote.csproj" />
     <ProjectReference Include="..\ScannerMaster.Aprs\ScannerMaster.Aprs.csproj" />
+    <ProjectReference Include="..\Uniden.Simulator\Uniden.Simulator.csproj" />
   </ItemGroup>
 
   <ItemGroup>

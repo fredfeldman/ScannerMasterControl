@@ -16,6 +16,10 @@
             <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanEditConnection}">
                 <TextBox Width="120" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" Margin="0,0,14,0" FontWeight="SemiBold"
                          ToolTip="Scanner name: tab title, and stored with each logged call" />
+                <TextBlock Text="{Binding SimulatorText}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="Orange" Margin="0,0,14,0"
+                           Visibility="{Binding IsSimulated, Converter={StaticResource BoolToVis}}"
+                           ToolTip="A made-up scanner inside the app, for trying features without hardware. Its systems, calls, lists and audio are invented." />
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsSimulated, Converter={StaticResource InverseBoolToVis}}">
                 <RadioButton Content="USB" IsChecked="{Binding UseUsb}" MinWidth="0" Margin="0,0,8,0" VerticalAlignment="Center" />
                 <RadioButton Content="Network (SDS200)" IsChecked="{Binding UseNetwork}" MinWidth="0" Margin="0,0,12,0" VerticalAlignment="Center" />
 
@@ -30,6 +34,7 @@
                          ToolTip="SDS200 IP address: used for network control, and for network audio even when controlling over USB" />
                 <Button Content="Find" Command="{Binding FindScannerCommand}" Margin="4,0,0,0"
                         ToolTip="Search the local network for SDS200s" />
+                </StackPanel>
 
                 <TextBlock Text="Update every" VerticalAlignment="Center" Margin="14,0,6,0" Opacity="0.8" />
                 <TextBox Width="64" Text="{Binding PushIntervalMs}" ToolTip="Status push interval in milliseconds (PSI)" />

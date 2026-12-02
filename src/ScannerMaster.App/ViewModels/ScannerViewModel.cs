@@ -11,6 +11,7 @@ using Uniden.Audio;
 using Uniden.Audio.Rtsp;
 using Uniden.Protocol;
 using Uniden.Session;
+using Uniden.Simulator;
 using Uniden.Transport;
 
 namespace ScannerMaster.App.ViewModels;
@@ -71,6 +72,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             _playing = null;
         });
 
+        if (IsSimulated) _statusMessage = $"Simulated {settings.Simulator}: press Connect. No hardware is needed; calls, lists and audio are made up.";
         RefreshPorts();
         RefreshAudioOptions();
         ReloadCalls();
@@ -185,15 +187,30 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
     }
 
+    private SimulatedScanner? _simulator;
+
+    /// <summary>A made-up scanner run inside the app (see <see cref="ScannerSettings.Simulator"/>).</summary>
+    public bool IsSimulated => _settings.Simulator is not null;
+
+    public string SimulatorText => IsSimulated ? $"Simulated {_settings.Simulator} (no hardware)" : "";
+
+    /// <summary>One simulated scanner per tab, shared by its connection and its audio so they stay in step.</summary>
+    private SimulatedScanner Simulator => _simulator ??= new SimulatedScanner(_settings.Simulator ?? SimulatedScanner.Sds200);
+
+    private string ConnectionTarget => IsSimulated ? $"sim://{_settings.Simulator}" : UseNetwork ? $"udp://{Host.Trim()}" : SelectedPort?.PortName ?? "";
+
     private bool CanConnect() =>
-        _session is null && (UseNetwork ? !string.IsNullOrWhiteSpace(Host) : SelectedPort is not null);
+        _session is null && (IsSimulated || (UseNetwork ? !string.IsNullOrWhiteSpace(Host) : SelectedPort is not null));
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task ConnectAsync()
     {
-        var session = UseNetwork
-            ? ScannerSession.Network(Host.Trim())
-            : ScannerSession.Serial(SelectedPort!.PortName);
+        var sim = IsSimulated ? Simulator : null;
+        var session = sim is not null
+            ? new ScannerSession(() => new SimulatorTransport(sim))
+            : UseNetwork
+                ? ScannerSession.Network(Host.Trim())
+                : ScannerSession.Serial(SelectedPort!.PortName);
 
         session.StateChanged += s => Post(() => OnStateChanged(session, s));
         session.StatusReceived += info => Post(() => ApplyStatus(info));
@@ -207,7 +224,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
 
         await session.SetPushIntervalAsync(_settings.PushIntervalMs);
         session.Start();
-        StatusMessage = $"Connecting to {(UseNetwork ? Host : SelectedPort!.PortName)}…";
+        StatusMessage = $"Connecting to {ConnectionTarget}…";
         StartAudio();
     }
 
@@ -257,7 +274,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     {
         if (!ReferenceEquals(session, _session)) return; // late event from a stopped session
         State = s;
-        var target = UseNetwork ? $"udp://{Host.Trim()}" : SelectedPort?.PortName ?? session.Endpoint;
+        var target = ConnectionTarget is { Length: > 0 } t ? t : session.Endpoint;
         AppLog.Info($"[{Name}] {s} {target}" +
                     (s == ConnectionState.Connected ? $" ({session.Identity})" : session.LastError is { } err ? $": {err.Message}" : ""));
         switch (s)
@@ -316,6 +333,12 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         var current = SelectedAudio?.Key ?? _settings.AudioSource;
         AudioOptions.Clear();
         AudioOptions.Add(new AudioOption("none", "No audio"));
+        if (IsSimulated)
+        {
+            AudioOptions.Add(new AudioOption("sim", "Simulated audio (voice and APRS)"));
+            SelectedAudio = AudioOptions.FirstOrDefault(o => o.Key == current) ?? AudioOptions[^1];
+            return;
+        }
         AudioOptions.Add(new AudioOption("network", "SDS200 network stream (RTSP)"));
         try
         {
@@ -392,7 +415,12 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
 
         Func<IAudioSource> factory;
-        if (option.Key == "network")
+        if (option.Key == "sim")
+        {
+            var sim = Simulator;
+            factory = () => new SimulatedAudioSource(sim);
+        }
+        else if (option.Key == "network")
         {
             if (string.IsNullOrWhiteSpace(Host))
             {

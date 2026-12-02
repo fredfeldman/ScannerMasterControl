@@ -37,6 +37,7 @@
     <ProjectReference Include="..\..\src\ScannerMaster.Remote\ScannerMaster.Remote.csproj" />
     <ProjectReference Include="..\..\src\ScannerMaster.App\ScannerMaster.App.csproj" />
     <ProjectReference Include="..\..\src\ScannerMaster.Aprs\ScannerMaster.Aprs.csproj" />
+    <ProjectReference Include="..\..\src\Uniden.Simulator\Uniden.Simulator.csproj" />
   </ItemGroup>
 
 </Project>

@@ -25,6 +25,8 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public IRelayCommand AddScannerCommand => _main.AddScannerCommand;
 
+    public IRelayCommand<string> AddSimulatorCommand => _main.AddSimulatorCommand;
+
     public RemoteAccessViewModel Remote => _main.Remote;
 
     public IRelayCommand ExportProfilesCommand => _main.ExportProfilesCommand;
@@ -167,6 +169,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var n = 1;
         while (_app.Scanners.Any(s => s.Name == $"Scanner {n}")) n++;
         var settings = new ScannerSettings { Name = $"Scanner {n}" };
+        _app.Scanners.Add(settings);
+        _app.Save();
+        SelectedTab = AddTab(settings);
+    }
+
+    /// <summary>Adds a made-up SDS100 or SDS200 that runs inside the app, with simulated audio.</summary>
+    [RelayCommand]
+    private void AddSimulator(string? model)
+    {
+        model = model ?? Uniden.Simulator.SimulatedScanner.Sds200;
+        var name = $"Sim {model}";
+        for (var n = 2; _app.Scanners.Any(s => s.Name == name); n++) name = $"Sim {model} {n}";
+        var settings = new ScannerSettings { Name = name, Simulator = model, AudioSource = "sim", RecordCalls = false };
         _app.Scanners.Add(settings);
         _app.Save();
         SelectedTab = AddTab(settings);

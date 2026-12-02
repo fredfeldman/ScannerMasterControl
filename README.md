@@ -43,6 +43,8 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 
 **Overview** shows every scanner at a glance and all calls combined. **Add scanner** creates another tab, and the × on a tab removes that scanner. Its logged calls are kept.
 
+**Simulated scanners:** **Sim SDS100** and **Sim SDS200** on the Overview tab add a made-up scanner that needs no hardware. Press **Connect** on its tab. Its systems, calls, unit IDs and audio (including APRS packets) are invented, so you can try the display, call log, lists, recording and the APRS decoder. Simulated calls are logged like real ones; remove the tab when you're done.
+
 ### Frequency lists
 
 The **Frequency lists** tab keeps your own channel lists, saved automatically.
@@ -142,7 +144,7 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 | `smc-probe soak --port COM6` | Long-running connection test with a call log; try unplugging USB |
 | `smc-probe audio --host <ip>` | Record 10 s of the SDS200 network audio to a WAV |
 | `smc-probe send --port COM6 MDL "GLT,FL" --listen 5` | Send commands and print replies |
-| `smc-probe simulate` | A fake SDS200 on `127.0.0.1` for trying the app without hardware |
+| `smc-probe simulate --model SDS100` | A simulated SDS100 or SDS200 (the default) on `udp://127.0.0.1:50536`, for testing over the network path |
 
 `--host <ip>` works in place of `--port` for the SDS200 over the network. The `captures\` output includes GPS position and your list names, so keep it private.
 

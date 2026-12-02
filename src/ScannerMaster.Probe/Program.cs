@@ -20,7 +20,8 @@ const string Usage = """
                               [--interval 500] [--duration 0] [--stats 30]
       audio --host IP         record the SDS200 RTSP audio stream to a WAV  [--duration 10] [--url rtsp://...]
       discover                find SDS200s on local subnets (UDP MDL sweep)  [--wait 3]
-      simulate                run a fake SDS200 on udp://127.0.0.1:50536 for testing
+      simulate                run a simulated scanner on udp://127.0.0.1:50536 for testing
+                              [--model SDS200|SDS100] [--udp-port 50536]
 
     Common options:
       --timeout 1500          reply timeout in ms

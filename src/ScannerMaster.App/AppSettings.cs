@@ -23,6 +23,9 @@ public sealed class ScannerSettings
     public bool RecordCalls { get; set; } = true;
     public bool MonitorAudio { get; set; }
 
+    /// <summary>"SDS100" or "SDS200" for a simulated scanner (no hardware); null for a real one.</summary>
+    public string? Simulator { get; set; }
+
     /// <summary>Decode APRS / 1200-baud packet from this scanner's audio.</summary>
     public bool DecodeAprs { get; set; }
 }

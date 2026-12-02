@@ -11,10 +11,13 @@ Uniden.Session     net10.0           ScannerSession (lifecycle, reconnect, watch
 Uniden.Audio       net10.0-windows   RtspAudioSource, LineInAudioSource, AudioMonitor, CallAudioRecorder, ClipPlayer (NAudio)
 ScannerMaster.Core net10.0           CallLog (SQLite), CsvExport, AppPaths, AppLog
 ScannerMaster.Remote net10.0         embedded Kestrel web server: auth, JSON API, SSE, the browser UI (wwwroot, embedded)
+Uniden.Simulator   net10.0           SimulatedScanner (made-up SDS100/SDS200: lists, calls, MDL/VER/GSI/PSI/GLT/KEY...) + SimulatorTransport (in-process ITransport)
 ScannerMaster.App  net10.0-windows   WPF + CommunityToolkit.Mvvm: MainViewModel → OverviewViewModel + ScannerViewModel per scanner
 ScannerMaster.Probe net10.0-windows  smc-probe CLI: capture, scan, soak, audio, discover, simulate
 Uniden.Tests       net10.0-windows   xUnit: real SDS200 captures + FakeScanner + FakeRtspServer
 ```
+
+**Simulators:** a simulated scanner is a `SimulatedScanner` behind a `SimulatorTransport`, so the app's normal `ScannerSession`, call tracking, lists browser and live list reader all run unchanged. Calls rotate through the monitored favorites lists on a fixed timetable (5 s per voice call, 1.5 s on APRS, 3 s idle), and `SimulatedAudioSource` (App) reads the same timetable to play silence, voice-like noise, or real AFSK packets made with `AfskModulator`. smc-probe `simulate` serves the same simulator over UDP.
 
 Dependencies only point downward: Transport ← Protocol ← Session ← Audio/Core ← App/Probe. Only the protocol and session layers know the command set, and the App contains no protocol code.
 
