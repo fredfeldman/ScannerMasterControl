@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Drivers for scanners and receivers that don't speak the SDS protocol (older Uniden, Icom CI-V, AOR, Whistler), bridged to it.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Uniden.Transport\Uniden.Transport.csproj" />
+  </ItemGroup>
+
+</Project>

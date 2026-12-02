@@ -11,7 +11,9 @@ using Uniden.Audio;
 using Uniden.Audio.Rtsp;
 using Uniden.Protocol;
 using Uniden.Session;
+using ScannerMaster.Drivers;
 using Uniden.Simulator;
+using Uniden.Simulator.Devices;
 using Uniden.Transport;
 
 namespace ScannerMaster.App.ViewModels;
@@ -53,7 +55,9 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _log = log;
         _ui = ui;
         _name = settings.Name;
-        _useNetwork = settings.UseNetwork;
+        _selectedFamily = ScannerFamily.Get(settings.Family);
+        _baudRate = settings.BaudRate ?? _selectedFamily.DefaultBaud;
+        _useNetwork = settings.UseNetwork && _selectedFamily.Network;
         _host = settings.Host;
         _pushIntervalMs = settings.PushIntervalMs;
         _recordCalls = settings.RecordCalls;
@@ -113,6 +117,28 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         get => !UseNetwork;
         set => UseNetwork = !value;
     }
+
+    /// <summary>Which remote-control protocol the scanner speaks.</summary>
+    public IReadOnlyList<ScannerFamily.Info> Families => ScannerFamily.All;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSdsFamily), nameof(ShowBaud))]
+    private ScannerFamily.Info _selectedFamily;
+
+    partial void OnSelectedFamilyChanged(ScannerFamily.Info? oldValue, ScannerFamily.Info newValue)
+    {
+        if (!newValue.Network) UseNetwork = false;
+        if (oldValue is null || BaudRate == oldValue.DefaultBaud) BaudRate = newValue.DefaultBaud;
+        RefreshAudioOptions();
+    }
+
+    /// <summary>Uniden SDS / HomePatrol: network control, favorites lists and the RTSP stream are available.</summary>
+    public bool IsSdsFamily => SelectedFamily.Key == ScannerFamily.UnidenSds;
+
+    public bool ShowBaud => !IsSdsFamily;
+
+    public IReadOnlyList<int> BaudRates { get; } = [4800, 9600, 19200, 38400, 57600, 115200];
+
+    [ObservableProperty] private int _baudRate;
 
     /// <summary>Connection fields are editable only while no session exists.</summary>
     public bool CanEditConnection => _session is null;
@@ -206,11 +232,24 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     private async Task ConnectAsync()
     {
         var sim = IsSimulated ? Simulator : null;
-        var session = sim is not null
-            ? new ScannerSession(() => new SimulatorTransport(sim))
-            : UseNetwork
-                ? ScannerSession.Network(Host.Trim())
-                : ScannerSession.Serial(SelectedPort!.PortName);
+        var family = SelectedFamily.Key;
+        var port = SelectedPort?.PortName;
+        var baud = BaudRate;
+        ScannerSession session;
+        if (sim is not null)
+        {
+            session = sim.Info.Family == ScannerFamily.UnidenSds
+                ? new ScannerSession(() => new SimulatorTransport(sim))
+                : new ScannerSession(() => ScannerFamily.CreateBridge(sim.Info.Family, SimulatedDevices.Create(sim)!)!);
+        }
+        else if (family != ScannerFamily.UnidenSds)
+        {
+            session = new ScannerSession(() => ScannerFamily.CreateBridge(family, new SerialTransport(port!, baud))!);
+        }
+        else
+        {
+            session = UseNetwork ? ScannerSession.Network(Host.Trim()) : ScannerSession.Serial(port!);
+        }
 
         session.StateChanged += s => Post(() => OnStateChanged(session, s));
         session.StatusReceived += info => Post(() => ApplyStatus(info));
@@ -260,6 +299,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     private void SaveSettings()
     {
         _settings.UseNetwork = UseNetwork;
+        _settings.Family = IsSdsFamily ? null : SelectedFamily.Key;
+        _settings.BaudRate = IsSdsFamily || BaudRate == SelectedFamily.DefaultBaud ? null : BaudRate;
         _settings.Host = Host.Trim();
         _settings.SerialPort = SelectedPort?.PortName ?? _settings.SerialPort;
         _settings.PushIntervalMs = Math.Clamp(PushIntervalMs, 100, 5000);
@@ -339,7 +380,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             SelectedAudio = AudioOptions.FirstOrDefault(o => o.Key == current) ?? AudioOptions[^1];
             return;
         }
-        AudioOptions.Add(new AudioOption("network", "SDS200 network stream (RTSP)"));
+        if (IsSdsFamily) AudioOptions.Add(new AudioOption("network", "SDS200 network stream (RTSP)"));
         try
         {
             foreach (var d in LineInAudioSource.Devices())

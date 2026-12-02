@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### More scanners
+- **Scanner type** picker on each tab's connection bar, with a baud rate setting for the new types.
+  - **Uniden HomePatrol-2 (BCD436HP, BCD536HP) and SDS150:** they use the SDS protocol, so everything works as on an SDS.
+  - **Older Uniden models** (BCD996P2/XT, BCD396XT, BCD325P2, BC125AT, UBC125XLT, UBC126AT, BC75XLT…): display, keys, volume and squelch. Program mode is used for volume and squelch on models that need it.
+  - **Icom receivers over CI-V** (IC-R8600, IC-R30, IC-R9500, IC-R75, IC-R20…): frequency, mode, S-meter, squelch state, volume, squelch, and scan start/stop. The CI-V address is found automatically, and echoed frames are ignored.
+  - **AOR** (AR-DV1, AR5001D, AR5700D, AR8200, AR8600): frequency, mode (including AR-DV1 digital modes), memory tags, signal and squelch state, plus volume and squelch where the receiver has the commands.
+  - **Whistler** (TRX-1, TRX-2, WS1080/1088/1095/1098; WS1040/WS1065 partly), using the RCIP binary protocol: screen text, talkgroup and radio ID, frequency, signal and keys.
+- Call logging, recording, Listen, the APRS decoder, the Overview and the web remote work with every type.
+- **Simulators for every type:** pick a model beside **Add simulator** on the Overview tab. This replaces the Sim SDS100 and Sim SDS200 buttons. Each simulator speaks its own model's protocol, so the drivers can be tried without hardware.
+- None of the new types has been tested on hardware yet. The drivers follow the makers' published command lists (and hamlib for AOR).
+
+### Fixes
+- The call log fills in a talkgroup ID that appears partway through a call.
+
 ## 1.4.0 (2026-12-02)
 
 ### Simulated scanners

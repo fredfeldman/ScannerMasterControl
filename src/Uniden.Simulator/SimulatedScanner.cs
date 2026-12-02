@@ -32,7 +32,8 @@ public sealed record SimList(string Name, bool Monitor, IReadOnlyList<SimSystem>
 public sealed record SimActivity(SimSystem System, SimDepartment Department, SimChannel Channel, bool Receiving, string? UnitId, TimeSpan CallStart, TimeSpan CallLength);
 
 /// <summary>
-/// A made-up Uniden SDS100 or SDS200 for trying the app without hardware. It answers the commands the app
+/// A made-up scanner for trying the app without hardware: an SDS100 or SDS200 itself, or the call
+/// timetable behind the other simulated models (see <see cref="SimModels"/>). It answers the commands the app
 /// uses (MDL, VER, GSI, PSI, GLT, FQK, VOL, SQL, KEY…) in the scanner's own reply formats, and "receives" a
 /// call on a different favorites channel every few seconds: conventional, P25 trunked (with unit IDs) and APRS.
 /// The scene is invented (no real systems); the reply shapes follow captures from a real SDS200.
@@ -44,7 +45,7 @@ public sealed class SimulatedScanner
     public const string Sds200 = "SDS200";
 
     /// <summary>The models that can be simulated.</summary>
-    public static IReadOnlyList<string> Models { get; } = [Sds100, Sds200];
+    public static IReadOnlyList<string> Models { get; } = SimModels.All.Select(m => m.Model).ToList();
 
     private static readonly HashSet<string> NeedsArgs = ["KEY", "HLD", "AVD", "JNT", "QSH", "URC"];
     private static readonly TimeSpan Idle = TimeSpan.FromSeconds(3);
@@ -57,15 +58,13 @@ public sealed class SimulatedScanner
 
     public SimulatedScanner(string model = Sds200, Func<TimeSpan>? clock = null)
     {
-        Model = model.ToUpperInvariant() switch
-        {
-            Sds100 => Sds100,
-            Sds200 => Sds200,
-            _ => throw new ArgumentException($"Unknown model '{model}'. Use {string.Join(" or ", Models)}.", nameof(model)),
-        };
+        Info = SimModels.Find(model)
+               ?? throw new ArgumentException($"Unknown model '{model}'. Use {string.Join(", ", Models)}.", nameof(model));
+        Model = Info.Model;
         var sw = Stopwatch.StartNew();
         _clock = clock ?? (() => sw.Elapsed);
-        Lists = Model == Sds100 ? HandheldScene() : BaseStationScene();
+        Lists = Info.Handheld ? HandheldScene() : BaseStationScene();
+        if (!Info.Trunking) Lists = ConventionalOnly(Lists, Info.Handheld);
         AssignIndexes(Lists);
         _rotation = Lists.Where(l => l.Monitor)
             .SelectMany(l => l.Systems.SelectMany(s => s.Departments.SelectMany(d => d.Channels.Select(c => (s, d, c)))))
@@ -76,13 +75,21 @@ public sealed class SimulatedScanner
 
     public string Model { get; }
 
-    public string Version => "1.00.00";
+    public SimModel Info { get; }
+
+    public string Version => Info.Version;
 
     public IReadOnlyList<SimList> Lists { get; }
 
     public int Volume { get { lock (_lock) return _volume; } }
 
     public int Squelch { get { lock (_lock) return _squelch; } }
+
+    /// <summary>Volume on the SDS scale (0-29).</summary>
+    public void SetVolume(int level) { lock (_lock) _volume = Math.Clamp(level, 0, 29); }
+
+    /// <summary>Squelch on the SDS scale (0-19).</summary>
+    public void SetSquelch(int level) { lock (_lock) _squelch = Math.Clamp(level, 0, 19); }
 
     // ------------------------------------------------------------------ the scene
 
@@ -125,6 +132,20 @@ public sealed class SimulatedScanner
             new("Sim Weather", [new("NOAA", [new("WX 162.550", "Weather", 162_550_000, "FM")])]),
         ]),
     ];
+
+    /// <summary>For models without trunking: the conventional systems, plus some extra conventional traffic.</summary>
+    private static List<SimList> ConventionalOnly(IReadOnlyList<SimList> lists, bool handheld)
+    {
+        var extra = handheld
+            ? new SimSystem("Sim FRS", [new("FRS", [new("FRS 1", "Business", 462_562_500, "FM"), new("FRS 3", "Business", 462_612_500, "FM")])])
+            : new SimSystem("Sim Rail", [new("Railroad", [new("Road Channel", "Railroad", 160_800_000, "FM"), new("Yard", "Railroad", 161_100_000, "FM")])]);
+        return lists.Select((l, i) =>
+        {
+            var systems = l.Systems.Where(s => !s.IsTrunked).ToList();
+            if (i == 0) systems.Insert(Math.Max(0, systems.Count - 1), extra);
+            return l with { Systems = systems };
+        }).ToList();
+    }
 
     private static void AssignIndexes(IReadOnlyList<SimList> lists)
     {

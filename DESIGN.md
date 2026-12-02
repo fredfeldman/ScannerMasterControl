@@ -11,13 +11,23 @@ Uniden.Session     net10.0           ScannerSession (lifecycle, reconnect, watch
 Uniden.Audio       net10.0-windows   RtspAudioSource, LineInAudioSource, AudioMonitor, CallAudioRecorder, ClipPlayer (NAudio)
 ScannerMaster.Core net10.0           CallLog (SQLite), CsvExport, AppPaths, AppLog
 ScannerMaster.Remote net10.0         embedded Kestrel web server: auth, JSON API, SSE, the browser UI (wwwroot, embedded)
+ScannerMaster.Drivers net10.0        BridgeTransport + IReceiverDriver: UnidenLegacyDriver, IcomCivDriver, AorDriver, WhistlerDriver; StatusXml, PortReader
 Uniden.Simulator   net10.0           SimulatedScanner (made-up SDS100/SDS200: lists, calls, MDL/VER/GSI/PSI/GLT/KEY...) + SimulatorTransport (in-process ITransport)
 ScannerMaster.App  net10.0-windows   WPF + CommunityToolkit.Mvvm: MainViewModel → OverviewViewModel + ScannerViewModel per scanner
 ScannerMaster.Probe net10.0-windows  smc-probe CLI: capture, scan, soak, audio, discover, simulate
 Uniden.Tests       net10.0-windows   xUnit: real SDS200 captures + FakeScanner + FakeRtspServer
 ```
 
-**Simulators:** a simulated scanner is a `SimulatedScanner` behind a `SimulatorTransport`, so the app's normal `ScannerSession`, call tracking, lists browser and live list reader all run unchanged. Calls rotate through the monitored favorites lists on a fixed timetable (5 s per voice call, 1.5 s on APRS, 3 s idle), and `SimulatedAudioSource` (App) reads the same timetable to play silence, voice-like noise, or real AFSK packets made with `AfskModulator`. smc-probe `simulate` serves the same simulator over UDP.
+**Other scanner families (bridge):** the app only speaks the SDS protocol. For any other family, `ScannerFamily.CreateBridge` wraps the serial port in a `BridgeTransport`, an `ITransport` that takes the SDS commands the session writes (MDL, VER, GSI, PSI, VOL, SQL, KEY, GLT), carries them out through that family's `IReceiverDriver`, and answers in SDS reply formats. `StatusXml` builds a ScannerInfo document from each poll in the same shapes a real SDS200 sends. PSI,n makes the bridge poll the driver on a timer and push the results. Driver calls are serialised. If a driver throws, the stream closes and the session reconnects as it would after a cable pull. So session, call tracking, recording, APRS, Overview and the web remote need no changes. Volume and squelch use the SDS scale (0-29 and 0-19) on the bridge side, and each driver converts to its own range. `PortReader` keeps one background read going, because serial reads on Windows can't be cancelled once started, and drivers take lines or frames from its buffer with timeouts.
+
+| Driver | Wire format | Status from | Notes |
+|---|---|---|---|
+| UnidenLegacyDriver | text, CR | GLG (frequency or TGID, names, squelch) + STS (display lines, signal) | VOL/SQL fall back to PRG…EPG when refused (BC125AT) |
+| IcomCivDriver | binary CI-V `FE FE to E0 … FD` | 03 frequency, 04 mode, 15 01 squelch, 15 02 S-meter | address from 19 00 on broadcast, then known defaults; echoes ignored |
+| AorDriver | text, CR / CR LF, `?` = error | RX (+ LM) | AR-DV1, AR5001D/5700D and AR8x00 dialects detected from RX/VR; EX on close |
+| WhistlerDriver | binary RCIP `STX code data ETX sum`, known lengths | A (status) + L (screen text, icons) | name/number screen flip remembered per talkgroup; missed replies retried |
+
+**Simulators:** a simulated scanner is a `SimulatedScanner` behind a `SimulatorTransport`, so the app's normal `ScannerSession`, call tracking, lists browser and live list reader all run unchanged. Calls rotate through the monitored favorites lists on a fixed timetable (5 s per voice call, 1.5 s on APRS, 3 s idle), and `SimulatedAudioSource` (App) reads the same timetable to play silence, voice-like noise, or real AFSK packets made with `AfskModulator`. smc-probe `simulate` serves the same simulator over UDP (SDS-protocol models only). For the other families, `Uniden.Simulator.Devices` has a device simulator per protocol (`UnidenLegacyDevice`, `IcomDevice` with CI-V echo, `AorDevice`, `WhistlerDevice`). Each is driven by a `SimulatedScanner` timetable, and `SimModels` lists every simulated model with its family, scene and trunking ability. In the app, a simulated non-SDS model runs as SimulatedDevice → driver → bridge → session, which is the hardware path minus the serial port.
 
 Dependencies only point downward: Transport ← Protocol ← Session ← Audio/Core ← App/Probe. Only the protocol and session layers know the command set, and the App contains no protocol code.
 

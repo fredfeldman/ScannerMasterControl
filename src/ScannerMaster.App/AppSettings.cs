@@ -23,7 +23,13 @@ public sealed class ScannerSettings
     public bool RecordCalls { get; set; } = true;
     public bool MonitorAudio { get; set; }
 
-    /// <summary>"SDS100" or "SDS200" for a simulated scanner (no hardware); null for a real one.</summary>
+    /// <summary>Protocol family (ScannerMaster.Drivers.ScannerFamily key); null = Uniden SDS / HomePatrol.</summary>
+    public string? Family { get; set; }
+
+    /// <summary>Serial speed for non-SDS families; null = the family's default.</summary>
+    public int? BaudRate { get; set; }
+
+    /// <summary>Model name of a simulated scanner (no hardware), e.g. "SDS200" or "IC-R8600"; null for a real one.</summary>
     public string? Simulator { get; set; }
 
     /// <summary>Decode APRS / 1200-baud packet from this scanner's audio.</summary>

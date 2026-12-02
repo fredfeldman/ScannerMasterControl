@@ -49,6 +49,8 @@ public sealed class CallTracker
             var updated = c with
             {
                 UnitId = c.UnitId ?? info.UnitIdValue,
+                // Some scanners (Whistler) show a talkgroup's name before its number.
+                TalkgroupId = string.IsNullOrEmpty(c.TalkgroupId) ? info.TalkgroupId : c.TalkgroupId,
                 MaxRssi = Max(c.MaxRssi, info.Rssi),
             };
             if (updated != c)

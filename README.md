@@ -2,7 +2,7 @@
 
 # Scanner Master Control
 
-A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** scanners from your PC, including several scanners at once.
+A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** scanners from your PC, including several scanners at once. It also works with other Uniden models and with Icom, AOR and Whistler receivers (see [Supported scanners](#supported-scanners)).
 
 ![Overview with two scanners side by side](docs/app-phase4-overview.jpg)
 
@@ -41,7 +41,7 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 
 **Overview** shows every scanner at a glance and all calls combined. **Add scanner** creates another tab, and the × on a tab removes that scanner. Its logged calls are kept.
 
-**Simulated scanners:** **Sim SDS100** and **Sim SDS200** on the Overview tab add a made-up scanner that needs no hardware. Press **Connect** on its tab. Its systems, calls, unit IDs and audio (including APRS packets) are invented, so you can try the display, call log, lists, recording and the APRS decoder. Simulated calls are logged like real ones; remove the tab when you're done.
+**Simulated scanners:** on the Overview tab, pick a model beside **Add simulator** and press it to add a made-up scanner that needs no hardware. Every supported family has one (SDS100, SDS200, BCD436HP, BCD536HP, BCD996P2, BCD325P2, BC125AT, IC-R8600, IC-R30, AR-DV1, TRX-1, TRX-2), and each speaks its own model's protocol. Press **Connect** on its tab. Its systems, calls, unit IDs and audio (including APRS packets) are invented, so you can try the display, call log, lists, recording and the APRS decoder. Simulated calls are logged like real ones; remove the tab when you're done.
 
 ### Frequency lists
 
@@ -117,6 +117,22 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 
 **Portable mode:** rename `portable.txt.example` to `portable.txt` next to the exe. Everything is then kept in a `data` folder beside it, which suits a USB stick.
 
+## Supported scanners
+
+Choose the **scanner type** at the left of a tab's connection bar, then the COM port (and, except for Uniden SDS, the baud rate).
+
+| Scanner type | Models | What works |
+|---|---|---|
+| Uniden SDS / HomePatrol | SDS100, SDS150, SDS200, BCD436HP, BCD536HP | Everything: display, keys, volume and squelch, favorites browser, network control and audio (SDS200) |
+| Uniden (older models) | BCD996P2/XT, BCD396XT, BCD325P2, BC125AT, UBC125XLT, UBC126AT, BC75XLT and similar | Display (system, group, channel, frequency or talkgroup, signal), keys, volume and squelch, call log, recording |
+| Icom (CI-V) | IC-R8600, IC-R30, IC-R9500, IC-R75, IC-R20 and others | Frequency, mode, S-meter, squelch state, volume (AF gain) and squelch, **S** starts and **H** stops a scan. The receiver's CI-V address is found automatically; set the baud rate to match its CI-V setting. |
+| AOR | AR-DV1, AR5001D, AR5700D, AR8200, AR8600 | Frequency, mode (including digital modes on the AR-DV1), memory channel names, signal and squelch state. Volume and squelch on the AR-DV1 and AR5001D/AR5700D. The receiver's front panel is locked while connected and released on disconnect. AR8200/AR8600: 9600 baud. |
+| Whistler | TRX-1, TRX-2, WS1080, WS1088, WS1095, WS1098 (WS1040/WS1065 partly) | Scan list, object, talkgroup and radio ID from the screen, frequency, signal, keys. The protocol has no volume or squelch commands. |
+
+For every type, calls are logged and recorded, and APRS can be decoded, from line-in audio. The favorites browser and **Copy to My lists** need a Uniden SDS or HomePatrol.
+
+**Not yet tested on hardware:** every type except the SDS200. The drivers follow the makers' published command lists (and hamlib for AOR), and each one is tested against a simulator of that protocol.
+
 ## Troubleshooting
 
 | Problem | Fix |
@@ -127,6 +143,7 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 | Stuck on "Connecting…" / "not accepting data" / "did not open within 5 s" | The scanner's USB connection has hung. Unplug and reconnect the USB cable, or restart the scanner. |
 | Phone can't open the web remote | Allow ScannerMasterControl in Windows Firewall for Private networks. The phone must be on the same Wi-Fi/LAN. Try the other addresses listed under the QR code. |
 | "refused the RTSP connection" | Another client may be streaming, or the scanner's audio server is stuck. Close other clients, or unplug the scanner's power for a few seconds. |
+| Icom, AOR, older Uniden or Whistler: "no reply" | Check the scanner type and baud rate. Icom: the CI-V baud rate is in the receiver's settings, and CI-V Transceive can stay on. Whistler: the scanner must not be in a menu. |
 | Something went wrong | The app keeps running and saves a `crash-*.log` in the logs folder. Daily `app-*.log` files record connections and errors (14 days are kept). |
 
 ## smc-probe (diagnostics)
@@ -142,7 +159,7 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 | `smc-probe soak --port COM6` | Long-running connection test with a call log; try unplugging USB |
 | `smc-probe audio --host <ip>` | Record 10 s of the SDS200 network audio to a WAV |
 | `smc-probe send --port COM6 MDL "GLT,FL" --listen 5` | Send commands and print replies |
-| `smc-probe simulate --model SDS100` | A simulated SDS100 or SDS200 (the default) on `udp://127.0.0.1:50536`, for testing over the network path |
+| `smc-probe simulate --model SDS100` | A simulated SDS100, SDS200 (the default), BCD436HP or BCD536HP on `udp://127.0.0.1:50536`, for testing over the network path |
 
 `--host <ip>` works in place of `--port` for the SDS200 over the network. The `captures\` output includes GPS position and your list names, so keep it private.
 
@@ -152,7 +169,7 @@ The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network.
 - SDS200 network audio. The scanner tested refused RTSP after its first connection; the client is tested against a simulated server.
 - Line-in recording on real scanner audio.
 - APRS decoding on real scanner audio. The decoder is tested with generated signals, including noise, de-emphasis and 8 kHz audio.
-- An SDS100.
+- An SDS100, and every non-SDS scanner type (see [Supported scanners](#supported-scanners)).
 - Key codes other than Func.
 - Switching favorites quick keys from the app.
 

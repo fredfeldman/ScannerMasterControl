@@ -17,6 +17,12 @@ internal static class Simulator
         SimulatedScanner sim;
         try { sim = new SimulatedScanner(o.Get("model") ?? SimulatedScanner.Sds200); }
         catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
+        if (sim.Info.Family != "uniden-sds")
+        {
+            var sds = SimModels.All.Where(m => m.Family == "uniden-sds").Select(m => m.Model);
+            Console.Error.WriteLine($"{sim.Model} doesn't speak the SDS protocol, so it can only be simulated inside the app (Overview › Add simulator). Over the network: {string.Join(", ", sds)}.");
+            return 2;
+        }
 
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
         Console.WriteLine($"Simulated {sim.Model} listening on udp://127.0.0.1:{port}. Ctrl+C to stop.");

@@ -27,6 +27,12 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public IRelayCommand<string> AddSimulatorCommand => _main.AddSimulatorCommand;
 
+    /// <summary>Every model that can be simulated, for the picker beside Add simulator.</summary>
+    public IReadOnlyList<Uniden.Simulator.SimModel> SimulatorModels => Uniden.Simulator.SimModels.All;
+
+    [ObservableProperty]
+    private Uniden.Simulator.SimModel _selectedSimulator = Uniden.Simulator.SimModels.All[1];
+
     public RemoteAccessViewModel Remote => _main.Remote;
 
     public IRelayCommand ExportProfilesCommand => _main.ExportProfilesCommand;
@@ -181,7 +187,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         model = model ?? Uniden.Simulator.SimulatedScanner.Sds200;
         var name = $"Sim {model}";
         for (var n = 2; _app.Scanners.Any(s => s.Name == name); n++) name = $"Sim {model} {n}";
-        var settings = new ScannerSettings { Name = name, Simulator = model, AudioSource = "sim", RecordCalls = false };
+        var family = Uniden.Simulator.SimModels.Find(model)?.Family;
+        var settings = new ScannerSettings
+        {
+            Name = name, Simulator = model, AudioSource = "sim", RecordCalls = false,
+            Family = family == ScannerMaster.Drivers.ScannerFamily.UnidenSds ? null : family,
+        };
         _app.Scanners.Add(settings);
         _app.Save();
         SelectedTab = AddTab(settings);

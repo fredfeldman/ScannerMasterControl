@@ -38,6 +38,8 @@ public class SimulatorTests
     [Theory]
     [InlineData("SDS100", "Sim Handheld")]
     [InlineData("SDS200", "Sim Base Station")]
+    [InlineData("BCD436HP", "Sim Handheld")]
+    [InlineData("BCD536HP", "Sim Base Station")]
     public async Task App_session_connects_streams_status_and_reads_lists(string model, string listName)
     {
         var sim = new SimulatedScanner(model);
@@ -59,6 +61,19 @@ public class SimulatorTests
         var read = await LiveListReader.ReadAsync(session, fl);
         Assert.Contains(read.Entries, e => e.Kind == EntryKind.Talkgroup && e.Tgid is not null);
         Assert.Contains(read.Entries, e => e.Name == "APRS 144.390" && e.FrequencyHz == 144_390_000);
+    }
+
+    [Fact]
+    public void Every_model_has_a_scene_and_conventional_only_models_have_no_talkgroups()
+    {
+        foreach (var m in SimModels.All)
+        {
+            var sim = new SimulatedScanner(m.Model);
+            Assert.Equal(m.Model, sim.Model);
+            var channels = sim.Lists.Where(l => l.Monitor).SelectMany(l => l.Systems).SelectMany(x => x.Departments).SelectMany(d => d.Channels).ToList();
+            Assert.Contains(channels, c => c.Aprs);
+            Assert.Equal(m.Trunking, channels.Any(c => c.IsTalkgroup));
+        }
     }
 
     [Fact]

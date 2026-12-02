@@ -19,7 +19,8 @@ public sealed record ScannerIdentity(string Model, string Version)
 {
     public bool IsSds100 => Model.Equals("SDS100", StringComparison.OrdinalIgnoreCase);
     public bool IsSds200 => Model.Equals("SDS200", StringComparison.OrdinalIgnoreCase);
-    public override string ToString() => $"{Model} v{Version}";
+    /// <summary>"SDS200 v1.23.01"; versions that aren't numbers (e.g. "CI-V 96h") go in brackets.</summary>
+    public override string ToString() => Version.Length > 0 && char.IsAsciiDigit(Version[0]) ? $"{Model} v{Version}" : $"{Model} ({Version})";
 }
 
 public sealed class ScannerNotConnectedException(string message) : InvalidOperationException(message);
