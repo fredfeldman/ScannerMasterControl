@@ -195,7 +195,7 @@ public class SignalStoreTests
             Assert.Equal(2, loaded.Count);
             var fire = loaded[0];
             Assert.Equal(("Fire dispatch", "CTCSS 156.7", "Heard 3 s · CTCSS 156.7", false, @"C:\rec\a.wav"), (fire.Name, fire.Tone, fire.Heard, fire.Digital, fire.ClipPath));
-            Assert.Equal(Info(154_430_000, "VHF high 154.4300") with { IsOn = false }, fire.Info);
+            Assert.Equal(Info(154_430_000, "VHF high 154.4300") with { IsOn = false, Periods = fire.Info.Periods }, fire.Info);
             Assert.True(loaded[1].Digital);
             Assert.Null(loaded[1].ClipPath);
 

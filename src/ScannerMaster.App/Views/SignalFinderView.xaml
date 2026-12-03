@@ -158,6 +158,28 @@
                             ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
                 </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" />
+                <!-- The selected signal's on-air history -->
+                <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0" Visibility="{Binding HasSelectedCandidate, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="300" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.ColumnSpan="3" Text="{Binding SelectedActivity}" TextTrimming="CharacterEllipsis" Margin="0,0,0,3"
+                               AutomationProperties.Name="Selected signal activity" />
+                    <controls:ActivityBar Grid.Row="1" ShowAxis="True" Height="32" VerticalAlignment="Top"
+                                          Periods="{Binding SelectedCandidate.Periods}" Revisit="{Binding SelectedCandidate.Revisit}"
+                                          From="{Binding ActivityFrom}" To="{Binding ActivityTo}"
+                                          AutomationProperties.Name="Selected signal timeline"
+                                          ToolTip="When the selected signal was on the air, over the time the sweep watched" />
+                    <controls:HourChart Grid.Row="1" Grid.Column="2" Height="44" Busy="{Binding SelectedByHour}"
+                                        AutomationProperties.Name="Busy by hour"
+                                        ToolTip="How busy the selected signal is at each hour of the day (scaled to its busiest hour). Grey: hours watched; empty: not watched" />
+                </Grid>
                 <DataGrid x:Name="CandidatesGrid" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}"
                           AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Extended"
@@ -193,6 +215,15 @@
                         <DataGridTextColumn Header="SNR" Binding="{Binding Snr, Mode=OneWay}" Width="52" IsReadOnly="True" />
                         <DataGridTextColumn Header="Hits" Binding="{Binding Hits, Mode=OneWay}" Width="52" IsReadOnly="True" />
                         <DataGridTextColumn Header="Busy" Binding="{Binding Duty, Mode=OneWay}" Width="56" IsReadOnly="True" />
+                        <DataGridTemplateColumn Header="Activity" Width="130" IsReadOnly="True">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <controls:ActivityBar Height="10" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                          Periods="{Binding Periods}" Revisit="{Binding Revisit}" From="{Binding ActivityFrom}" To="{Binding ActivityTo}"
+                                                          ToolTip="When it was on the air over the time the sweep watched; select it to see more" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTextColumn Header="On time" Binding="{Binding OnTime, Mode=OneWay}" Width="76" IsReadOnly="True" />
                         <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeen, Mode=OneWay}" Width="86" IsReadOnly="True" />
                         <DataGridTextColumn Header="Offset" Binding="{Binding Offset, Mode=OneWay}" Width="70" IsReadOnly="True" />

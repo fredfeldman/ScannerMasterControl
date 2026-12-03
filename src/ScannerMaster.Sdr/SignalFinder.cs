@@ -26,6 +26,12 @@ public sealed record CandidateInfo(
 {
     public double Duty => Visits == 0 ? 0 : OnVisits / (double)Visits;
     public double OffsetHz => MeasuredHz - ChannelHz;
+
+    /// <summary>When it was on the air, oldest first.</summary>
+    public IReadOnlyList<OnPeriod> Periods { get; init; } = [];
+
+    /// <summary>About how often the sweep came back to it (its time between visits), so a single sighting can be drawn as one pass.</summary>
+    public TimeSpan Revisit { get; init; }
 }
 
 /// <summary>Detection settings.</summary>
@@ -62,6 +68,10 @@ public sealed class SignalFinder
     public object SyncRoot => _lock;
 
     public long RowsProcessed { get; private set; }
+
+    /// <summary>Time of the first and the latest row: the time the sweep was watching.</summary>
+    public DateTime? FirstRowTime { get; private set; }
+    public DateTime? LastRowTime { get; private set; }
 
     private readonly OverloadMonitor _overload = new();
 
@@ -105,6 +115,8 @@ public sealed class SignalFinder
             foreach (var c in seen) c.Visit(true, row.Time);
             RowsProcessed++;
             HzProcessed += row.EndHz - row.StartHz;
+            FirstRowTime ??= row.Time;
+            if (LastRowTime is not { } last || row.Time > last) LastRowTime = row.Time;
         }
     }
 
@@ -218,6 +230,8 @@ public sealed class SignalFinder
         private TimeSpan _onTime;
         public int OnVisits { get; private set; }
         private int _visits, _hits;
+        private DateTime _firstVisit, _lastVisit;
+        private readonly ActivityRecorder _activity = new();
 
         public void Observe(Detection d, DateTime time, float floor)
         {
@@ -233,6 +247,9 @@ public sealed class SignalFinder
         public void Visit(bool on, DateTime time)
         {
             _visits++;
+            if (_firstVisit == default) _firstVisit = time;
+            _lastVisit = time;
+            _activity.Visit(on, time);
             if (on)
             {
                 OnVisits++;
@@ -256,7 +273,11 @@ public sealed class SignalFinder
                 : "";
             var mod = _bandwidth >= 150_000 ? "WFM" : modulation;
             return new CandidateInfo(ChannelHz, (long)Math.Round(_measured), _bandwidth, _peak, float.IsNaN(_floor) ? 0 : _peak - _floor,
-                _first, _last, _hits, OnVisits, _visits, _onTime, _isOn, band, service, mod, name, hint, status);
+                _first, _last, _hits, OnVisits, _visits, _onTime, _isOn, band, service, mod, name, hint, status)
+            {
+                Periods = _activity.ToArray(),
+                Revisit = _visits > 1 ? (_lastVisit - _firstVisit) / (_visits - 1) : TimeSpan.Zero,
+            };
         }
     }
 }

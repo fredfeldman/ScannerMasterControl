@@ -6,6 +6,10 @@ namespace ScannerMaster.Sdr;
 /// <summary>A sweep kept in the store: what was swept and how much was found.</summary>
 public sealed record SavedSweep(long Id, DateTime Started, DateTime? Ended, string Source, long StartHz, long StopHz, double BinHz, string BandPlan, int Signals)
 {
+    /// <summary>Times of the first and last rows (the time watched; for a replayed CSV, the recording's own times).</summary>
+    public DateTime? FirstRow { get; init; }
+    public DateTime? LastRow { get; init; }
+
     public override string ToString() =>
         $"{Started:yyyy-MM-dd HH:mm} · {StartHz / 1e6:0.###}-{StopHz / 1e6:0.###} MHz · {Source} · {Signals} signal{(Signals == 1 ? "" : "s")}";
 }
@@ -72,6 +76,42 @@ public sealed class SignalStore : IDisposable
                 PRIMARY KEY (sweep_id, channel_hz)
             );
             """);
+        // Added in 1.14: on-air periods and the time watched.
+        AddColumn("signals", "activity", "BLOB");
+        AddColumn("signals", "revisit_s", "REAL NOT NULL DEFAULT 0");
+        AddColumn("sweeps", "first_row", "TEXT");
+        AddColumn("sweeps", "last_row", "TEXT");
+    }
+
+    private void AddColumn(string table, string column, string type)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}';";
+        if ((long)cmd.ExecuteScalar()! == 0) Exec($"ALTER TABLE {table} ADD COLUMN {column} {type};");
+    }
+
+    /// <summary>On-air periods as bytes: per period, the start (ticks, 8 bytes) and the length in ms (4 bytes).</summary>
+    public static byte[] EncodePeriods(IReadOnlyList<OnPeriod> periods)
+    {
+        var bytes = new byte[periods.Count * 12];
+        for (var i = 0; i < periods.Count; i++)
+        {
+            BitConverter.TryWriteBytes(bytes.AsSpan(i * 12, 8), periods[i].Start.Ticks);
+            BitConverter.TryWriteBytes(bytes.AsSpan(i * 12 + 8, 4), (int)Math.Clamp(periods[i].Length.TotalMilliseconds, 0, int.MaxValue));
+        }
+        return bytes;
+    }
+
+    public static OnPeriod[] DecodePeriods(byte[]? bytes)
+    {
+        if (bytes is null) return [];
+        var result = new OnPeriod[bytes.Length / 12];
+        for (var i = 0; i < result.Length; i++)
+        {
+            var start = new DateTime(BitConverter.ToInt64(bytes, i * 12));
+            result[i] = new OnPeriod(start, start.AddMilliseconds(BitConverter.ToInt32(bytes, i * 12 + 8)));
+        }
+        return result;
     }
 
     public string FilePath { get; }
@@ -103,9 +143,9 @@ public sealed class SignalStore : IDisposable
 
     /// <summary>
     /// Replaces a sweep's signals with <paramref name="signals"/>. <paramref name="ended"/> marks the sweep
-    /// finished; null leaves its end time as it was.
+    /// finished; null leaves its end time as it was. <paramref name="watched"/> is the first and latest row time.
     /// </summary>
-    public void SaveSignals(long sweepId, IEnumerable<SavedSignal> signals, DateTime? ended = null)
+    public void SaveSignals(long sweepId, IEnumerable<SavedSignal> signals, DateTime? ended = null, (DateTime First, DateTime Last)? watched = null)
     {
         lock (_lock)
         {
@@ -123,19 +163,19 @@ public sealed class SignalStore : IDisposable
                 ins.Transaction = tx;
                 ins.CommandText = """
                     INSERT OR REPLACE INTO signals (sweep_id, channel_hz, measured_hz, bandwidth_hz, peak_db, snr_db, first_seen, last_seen, hits, on_visits,
-                        visits, on_time_s, band, service, modulation, suggested, hint, status, name, tone, heard, digital, clip_path)
+                        visits, on_time_s, band, service, modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s)
                     VALUES ($id, $ch, $meas, $bw, $peak, $snr, $first, $last, $hits, $on, $visits, $ontime, $band, $service, $mod, $sugg, $hint, $status,
-                        $name, $tone, $heard, $digital, $clip);
+                        $name, $tone, $heard, $digital, $clip, $activity, $revisit);
                     """;
                 string[] names = ["$id", "$ch", "$meas", "$bw", "$peak", "$snr", "$first", "$last", "$hits", "$on", "$visits", "$ontime", "$band", "$service",
-                    "$mod", "$sugg", "$hint", "$status", "$name", "$tone", "$heard", "$digital", "$clip"];
+                    "$mod", "$sugg", "$hint", "$status", "$name", "$tone", "$heard", "$digital", "$clip", "$activity", "$revisit"];
                 var p = names.Select(n => ins.Parameters.Add(new SqliteParameter { ParameterName = n })).ToArray();
                 foreach (var s in signals)
                 {
                     var c = s.Info;
                     object?[] values = [sweepId, c.ChannelHz, c.MeasuredHz, c.BandwidthHz, c.PeakDb, c.SnrDb, Iso(c.FirstSeen), Iso(c.LastSeen), c.Hits, c.OnVisits,
                         c.Visits, c.OnTime.TotalSeconds, c.Band, c.Service, c.Modulation, c.SuggestedName, c.Hint, c.Status.ToString(),
-                        s.Name, s.Tone, s.Heard, s.Digital ? 1 : 0, s.ClipPath];
+                        s.Name, s.Tone, s.Heard, s.Digital ? 1 : 0, s.ClipPath, EncodePeriods(c.Periods), c.Revisit.TotalSeconds];
                     for (var i = 0; i < p.Length; i++) p[i].Value = values[i] ?? DBNull.Value;
                     ins.ExecuteNonQuery();
                     count++;
@@ -144,8 +184,13 @@ public sealed class SignalStore : IDisposable
             using (var upd = _db.CreateCommand())
             {
                 upd.Transaction = tx;
-                upd.CommandText = "UPDATE sweeps SET signals = $n, ended = COALESCE($ended, ended) WHERE id = $id;";
+                upd.CommandText = """
+                    UPDATE sweeps SET signals = $n, ended = COALESCE($ended, ended), first_row = COALESCE($firstRow, first_row),
+                        last_row = COALESCE($lastRow, last_row) WHERE id = $id;
+                    """;
                 upd.Parameters.AddWithValue("$n", count);
+                upd.Parameters.AddWithValue("$firstRow", watched is { } w1 ? Iso(w1.First) : DBNull.Value);
+                upd.Parameters.AddWithValue("$lastRow", watched is { } w2 ? Iso(w2.Last) : DBNull.Value);
                 upd.Parameters.AddWithValue("$ended", ended is { } e ? Iso(e) : DBNull.Value);
                 upd.Parameters.AddWithValue("$id", sweepId);
                 upd.ExecuteNonQuery();
@@ -160,12 +205,16 @@ public sealed class SignalStore : IDisposable
         lock (_lock)
         {
             using var cmd = _db.CreateCommand();
-            cmd.CommandText = "SELECT id, started, ended, source, start_hz, stop_hz, bin_hz, band_plan, signals FROM sweeps ORDER BY id DESC;";
+            cmd.CommandText = "SELECT id, started, ended, source, start_hz, stop_hz, bin_hz, band_plan, signals, first_row, last_row FROM sweeps ORDER BY id DESC;";
             using var r = cmd.ExecuteReader();
             var list = new List<SavedSweep>();
             while (r.Read())
                 list.Add(new SavedSweep(r.GetInt64(0), Parse(r.GetString(1)), r.IsDBNull(2) ? null : Parse(r.GetString(2)), r.GetString(3),
-                    r.GetInt64(4), r.GetInt64(5), r.GetDouble(6), r.GetString(7), r.GetInt32(8)));
+                    r.GetInt64(4), r.GetInt64(5), r.GetDouble(6), r.GetString(7), r.GetInt32(8))
+                {
+                    FirstRow = r.IsDBNull(9) ? null : Parse(r.GetString(9)),
+                    LastRow = r.IsDBNull(10) ? null : Parse(r.GetString(10)),
+                });
             return list;
         }
     }
@@ -177,7 +226,7 @@ public sealed class SignalStore : IDisposable
             using var cmd = _db.CreateCommand();
             cmd.CommandText = """
                 SELECT channel_hz, measured_hz, bandwidth_hz, peak_db, snr_db, first_seen, last_seen, hits, on_visits, visits, on_time_s, band, service,
-                       modulation, suggested, hint, status, name, tone, heard, digital, clip_path
+                       modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s
                 FROM signals WHERE sweep_id = $id ORDER BY channel_hz;
                 """;
             cmd.Parameters.AddWithValue("$id", sweepId);
@@ -188,7 +237,11 @@ public sealed class SignalStore : IDisposable
                 var info = new CandidateInfo(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), (float)r.GetDouble(3), (float)r.GetDouble(4),
                     Parse(r.GetString(5)), Parse(r.GetString(6)), r.GetInt32(7), r.GetInt32(8), r.GetInt32(9), TimeSpan.FromSeconds(r.GetDouble(10)),
                     IsOn: false, r.GetString(11), r.GetString(12), r.GetString(13), r.GetString(14), r.GetString(15),
-                    Enum.TryParse<CandidateStatus>(r.GetString(16), out var st) ? st : CandidateStatus.New);
+                    Enum.TryParse<CandidateStatus>(r.GetString(16), out var st) ? st : CandidateStatus.New)
+                {
+                    Periods = DecodePeriods(r.IsDBNull(22) ? null : (byte[])r.GetValue(22)),
+                    Revisit = TimeSpan.FromSeconds(r.GetDouble(23)),
+                };
                 list.Add(new SavedSignal(info, r.GetString(17), r.GetString(18), r.GetString(19), r.GetInt32(20) != 0, r.IsDBNull(21) ? null : r.GetString(21)));
             }
             return list;

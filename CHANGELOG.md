@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: when each signal is on the air
+- Each found signal now records when it was on the air. Sightings a few seconds apart count as one time on, so a call is one entry, not one per sweep pass.
+- A new **Activity** column shows that across the time the sweep watched, brighter where the signal was on more. Every row uses the same time scale, so you can see which channels are busy together.
+- Select a signal to see its timeline with times underneath, a line such as "on 14 times, 3:20 in all, longest 0:45, last 14:47:30 · busiest 14:00-15:00", and a **busy by hour** chart: how much of each hour of the day it was on, scaled to its busiest hour. Hours the sweep didn't watch are left empty, so an overnight run shows the night's pattern.
+- The history is saved with the sweep in `signals.db`, so a saved sweep shows it again when opened. For a replayed CSV, the times are the recording's own. Sweeps saved by 1.13 open as before, without a history.
+- **Export CSV…** has a new **Times on** column.
+
 ## 1.13.0 (2026-12-03)
 
 ### Signal finder: saved sweeps, zoom, band plans and an overload warning

@@ -39,8 +39,16 @@ public sealed partial class CandidateRow : ObservableObject
     }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Frequency), nameof(Offset), nameof(Bandwidth), nameof(Peak), nameof(Snr),
-        nameof(Hits), nameof(Duty), nameof(OnTime), nameof(LastSeen), nameof(Band), nameof(Modulation), nameof(Hint), nameof(Status), nameof(IsOn))]
+        nameof(Hits), nameof(Duty), nameof(OnTime), nameof(LastSeen), nameof(Band), nameof(Modulation), nameof(Hint), nameof(Status), nameof(IsOn),
+        nameof(Periods), nameof(Revisit))]
     private CandidateInfo _info;
+
+    public IReadOnlyList<OnPeriod> Periods => Info.Periods;
+    public TimeSpan Revisit => Info.Revisit;
+
+    /// <summary>The time the sweep watched, the same for every row so their activity bars line up.</summary>
+    [ObservableProperty] private DateTime _activityFrom;
+    [ObservableProperty] private DateTime _activityTo;
 
     /// <summary>The name used when the signal is added to a list (editable).</summary>
     [ObservableProperty] private string _name;
@@ -559,6 +567,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             // A saved sweep: only the Known/New/Ignored marks can change.
             foreach (var r in _all) r.Info = r.Info with { Status = StatusOf(r.ChannelHz) };
             ApplyFilter();
+            UpdateSelectedActivity();
             return;
         }
         var snapshot = f.Snapshot();
@@ -572,6 +581,9 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         }
         _all.Clear();
         _all.AddRange(fresh);
+        DateTime? first, last;
+        lock (f.SyncRoot) (first, last) = (f.FirstRowTime, f.LastRowTime);
+        SetActivityRange(first ?? DateTime.Now, last ?? DateTime.Now);
         ApplyFilter();
         var span = f.Sweep.SpanHz / 1e6;
         var now = DateTime.UtcNow;
@@ -582,6 +594,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         var rate = !IsRunning ? "" : _mhzPerSecond >= 1000 ? $" · {_mhzPerSecond / 1000:0.0} GHz/s" : $" · {_mhzPerSecond:0} MHz/s";
         Summary = $"{snapshot.Count} signals ({snapshot.Count(c => c.Status == CandidateStatus.New)} new, {snapshot.Count(c => c.IsOn)} on now) · " +
                   $"{f.RowsProcessed:N0} rows over {span:0.###} MHz{rate}";
+        UpdateSelectedActivity();
         if (IsRunning)
         {
             OverloadWarning = f.Overload?.Message ?? "";
@@ -647,7 +660,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         if (_sweepId is not { } id || Store is not { } store) return;
         try
         {
-            store.SaveSignals(id, _all.Select(r => new SavedSignal(r.Info, r.Name, r.Tone, r.Heard, r.Digital, r.ClipPath)).ToList(), ended);
+            (DateTime, DateTime)? watched = null;
+            if (Finder is { } f)
+                lock (f.SyncRoot)
+                    if (f.FirstRowTime is { } a && f.LastRowTime is { } b) watched = (a, b);
+            store.SaveSignals(id, _all.Select(r => new SavedSignal(r.Info, r.Name, r.Tone, r.Heard, r.Digital, r.ClipPath)).ToList(), ended, watched);
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
@@ -701,6 +718,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                 Name = x.Name, Tone = x.Tone, Heard = x.Heard, Digital = x.Digital, Listened = x.ClipPath is not null, ClipPath = x.ClipPath,
             });
         }
+        var lastSeen = saved.Count > 0 ? saved.Max(x => x.Info.LastSeen) : sweep.Started;
+        SetActivityRange(sweep.FirstRow ?? sweep.Started, sweep.LastRow ?? (sweep.Ended is { } e && e > lastSeen ? e : lastSeen));
         ApplyFilter();
         _sweepId = sweep.Id;
         Reviewing = sweep;
@@ -858,7 +877,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         try
         {
             using var w = new StreamWriter(dlg.FileName);
-            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,First seen,Last seen,Band,Service,Modulation,Name,Hint,Status,Tone,Scanner heard");
+            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,Times on,First seen,Last seen,Band,Service,Modulation,Name,Hint,Status,Tone,Scanner heard");
             foreach (var r in _all)
             {
                 var c = r.Info;
@@ -868,6 +887,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                     (c.BandwidthHz / 1000).ToString("0.0", CultureInfo.InvariantCulture), c.PeakDb.ToString("0.0", CultureInfo.InvariantCulture),
                     c.SnrDb.ToString("0.0", CultureInfo.InvariantCulture), c.Hits.ToString(CultureInfo.InvariantCulture),
                     (c.Duty * 100).ToString("0", CultureInfo.InvariantCulture), c.OnTime.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
+                    c.Periods.Count.ToString(CultureInfo.InvariantCulture),
                     c.FirstSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), c.LastSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                     c.Band, c.Service, c.Modulation, r.Name, c.Hint, c.Status.ToString(), r.Tone, r.Heard,
                 ];
@@ -1003,7 +1023,68 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         });
     }
 
-    partial void OnSelectedCandidateChanged(CandidateRow? value) => PlayClipCommand.NotifyCanExecuteChanged();
+    partial void OnSelectedCandidateChanged(CandidateRow? value)
+    {
+        PlayClipCommand.NotifyCanExecuteChanged();
+        UpdateSelectedActivity();
+    }
+
+    // ------------------------------------------------------------------ activity history
+
+    /// <summary>The time the sweep watched (the rows' first to latest time).</summary>
+    [ObservableProperty] private DateTime _activityFrom;
+    [ObservableProperty] private DateTime _activityTo;
+
+    private void SetActivityRange(DateTime from, DateTime to)
+    {
+        if (to < from) to = from;
+        ActivityFrom = from;
+        ActivityTo = to;
+        foreach (var r in _all)
+        {
+            r.ActivityFrom = from;
+            r.ActivityTo = to;
+        }
+    }
+
+    public bool HasSelectedCandidate => SelectedCandidate is not null;
+
+    /// <summary>The selected signal's busy share per hour of the day (NaN: not watched).</summary>
+    [ObservableProperty] private double[]? _selectedByHour;
+
+    [ObservableProperty] private string _selectedActivity = "";
+
+    private void UpdateSelectedActivity()
+    {
+        OnPropertyChanged(nameof(HasSelectedCandidate));
+        if (SelectedCandidate is not { } row)
+        {
+            SelectedByHour = null;
+            SelectedActivity = "";
+            return;
+        }
+        var periods = row.Periods;
+        var minimum = row.Revisit > TimeSpan.Zero ? row.Revisit : TimeSpan.FromSeconds(1);
+        var (busy, calls) = ActivityProfile.ByHour(periods, ActivityFrom, ActivityTo, minimum);
+        SelectedByHour = busy;
+        var head = $"{row.Frequency} MHz {row.Name}";
+        if (periods.Count == 0)
+        {
+            SelectedActivity = $"{head}: no on-air times recorded (sweeps saved before 1.14 don't have them).";
+            return;
+        }
+        var lengths = periods.Select(p => ActivityProfile.Span(p, minimum)).Select(x => x.End - x.Start).ToList();
+        var total = lengths.Aggregate(TimeSpan.Zero, (a, b) => a + b);
+        var text = $"{head}: on {periods.Count} time{(periods.Count == 1 ? "" : "s")}, {Length(total)} in all, longest {Length(lengths.Max())}, " +
+                   $"last {periods[^1].Start:HH:mm:ss}";
+        var watchedHours = busy.Count(b => !double.IsNaN(b));
+        if (watchedHours >= 2 && Enumerable.Range(0, 24).Where(h => !double.IsNaN(busy[h])).MaxBy(h => busy[h]) is var top && busy[top] > 0)
+            text += $" · busiest {top:00}:00-{(top + 1) % 24:00}:00 ({busy[top]:P0}, {calls[top]} on)";
+        SelectedActivity = text + ".";
+    }
+
+    private static string Length(TimeSpan t) =>
+        t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.TotalMinutes >= 1 ? t.ToString(@"m\:ss") : $"{t.TotalSeconds:0} s";
 
     private static bool CanPlayClip(CandidateRow? row) => row?.ClipPath is { } p && File.Exists(p);
 
