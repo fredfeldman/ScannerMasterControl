@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.0 (2026-12-03)
 
 ### Tones go to the scanner and to other radios
 - **Write to SD card** now writes each channel's tone in the scanner's own format (`TONE=C156.7`, `TONE=D023`, `NAC=293`, as found in lists the scanner wrote), so a signal found and identified with the Signal finder plays on the scanner with its tone squelch set, with no editing by hand. Channels without a tone stay open (no tone squelch), as before.
