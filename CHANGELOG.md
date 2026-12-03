@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 (2026-12-03)
 
 ### Signal finder: HackRF without hackrf_sweep
 - New source **HackRF**: sweeps through libhackrf directly, so `hackrf_sweep.exe` isn't needed (just `hackrf.dll`, from the HackRF tools, PothosSDR or radioconda). The results match hackrf_sweep's, as it uses the same FFT sizes, window and bands.
