@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 (2026-12-03)
 
 ### Kenwood and Yaesu
 - New scanner types **Kenwood**, **Yaesu (CAT)** and **Yaesu (5-byte CAT)**, for using these radios as receivers.
