@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.13.0 (2026-12-03)
 
 ### Signal finder: saved sweeps, zoom, band plans and an overload warning
 - **Saved sweeps:** every sweep that finds something is kept in `signals.db` (next to `calls.db`), with the names, tones and scanner results you added, and saved every 10 seconds while it runs. Choose one under **Saved sweeps** and press **Open** to see its signals again: add them to a list, export them, or listen to them on a scanner. Names and tones changed there are kept with it. **Delete** removes a sweep (after asking), and the newest 100 are kept. **Clear** closes a saved sweep without deleting it.
