@@ -205,6 +205,8 @@ A wedged SDS200 USB endpoint was seen on 2026-12-01: the COM port enumerated fin
 - View models override `ToString()` to give tabs and tree items sensible UI Automation names. The ToggleButtons inside `ItemsControl` are not exposed to UIA.
 - Unhandled UI exceptions are logged to `crash-*.log` and the app keeps running. Background-thread crashes are logged before the process ends.
 
+- **Scanner tab options:** per-scanner settings live in an Options panel (a `Border` docked under the audio bar, shown while `ScannerViewModel.ShowOptions` is set by the **Options** `ToggleButton`), grouped in a `WrapPanel` so it reflows on narrow windows. It is inline rather than a `Popup`, so it stays reachable through UI Automation and doesn't fight `StaysOpen`. `ShowOptions` isn't saved. `OptionsSummary` lists what's on beside the button. The update interval stays disabled while connected (`CanEditConnection`), as before.
+
 ## Testing
 
 - `dotnet test` runs 62 tests in about 2 s.

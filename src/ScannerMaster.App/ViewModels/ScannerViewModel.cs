@@ -168,6 +168,19 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     [ObservableProperty]
     private int _pushIntervalMs = 500;
 
+    /// <summary>The Options panel (recording, listening, APRS, sticky call log and display, update interval) is open.</summary>
+    [ObservableProperty] private bool _showOptions;
+
+    /// <summary>What's switched on in the Options panel, shown beside its button: "Recording · Listening · Sticky calls".</summary>
+    public string OptionsSummary => string.Join(" · ", new[]
+    {
+        RecordCalls ? "Recording" : null,
+        ListenAudio ? "Listening" : null,
+        DecodeAprs ? "APRS" : null,
+        StickyCallLog ? "Sticky calls" : null,
+        StickyDisplay ? "Sticky display" : null,
+    }.Where(x => x is not null));
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsConnected), nameof(IsActive), nameof(StateText))]
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(DisconnectCommand), nameof(SendConsoleCommand), nameof(KeyCommand), nameof(LongKeyCommand), nameof(LoadListsCommand), nameof(RefreshQuickKeysCommand))]
@@ -388,10 +401,10 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     [ObservableProperty] private AudioOption? _selectedAudio;
 
     /// <summary>Write a WAV per call (needs an audio source).</summary>
-    [ObservableProperty] private bool _recordCalls;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(OptionsSummary))] private bool _recordCalls;
 
     /// <summary>Play the audio source through the PC speakers.</summary>
-    [ObservableProperty] private bool _listenAudio;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(OptionsSummary))] private bool _listenAudio;
 
     [ObservableProperty] private string _recordingFolder = "";
 
@@ -445,7 +458,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     }
 
     /// <summary>Decode APRS (1200-baud packet) from the audio source.</summary>
-    [ObservableProperty] private bool _decodeAprs;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(OptionsSummary))] private bool _decodeAprs;
 
     [ObservableProperty] private string _aprsStatus = "";
 
@@ -558,7 +571,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     [ObservableProperty] private int _squelch;
 
     /// <summary>Sticky display: keep the last call on the display between calls, marked "Scanning".</summary>
-    [ObservableProperty] private bool _stickyDisplay;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(OptionsSummary))] private bool _stickyDisplay;
 
     partial void OnStickyDisplayChanged(bool value)
     {
@@ -763,7 +776,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     /// Sticky call log: a transmission on the same system and talkgroup or channel within the scanner's delay time
     /// continues the last line (and its recording) instead of adding one.
     /// </summary>
-    [ObservableProperty] private bool _stickyCallLog;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(OptionsSummary))] private bool _stickyCallLog;
 
     partial void OnStickyCallLogChanged(bool value)
     {

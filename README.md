@@ -32,15 +32,16 @@ A Windows app to control, monitor, log and record **Uniden SDS100, SDS150 and SD
 
 | Area | What it does |
 |---|---|
-| Connection bar | Name, USB or Network, COM port, SDS200 IP (**Find** searches your LAN), status update interval |
-| Audio bar | Audio source, **Record calls**, **Listen** through the PC speakers, recordings folder |
+| Connection bar | Name, USB or Network, COM port, SDS200 IP (**Find** searches your LAN), **Options**. Beside it, what's switched on (e.g. "Recording · Sticky calls") |
+| Options | Opened with the **Options** button. **Audio:** **Record calls**, recordings folder, **Listen** through the PC speakers, **Decode APRS**. **Call log:** **Sticky calls within [2] s**. **Display:** **Sticky display**. **Connection:** status update interval (change it while disconnected) |
+| Audio bar | Audio source and its status |
 | Display | Live mirror of the scanner. Badges show HOLD, AVOID, REC, ATT and KEY LOCK. **Sticky display** keeps the last call shown between calls, marked **SCANNING · last call** with its time, until the next call |
 | Keys | Click = press, right-click = long press |
-| Call log | This scanner's calls. Filter by channel, department, system, TGID, unit or service. **Export CSV…** writes everything that matches. ▶ plays a recording. **Sticky calls within [2] s** keeps a conversation on one line (and one recording): see below |
+| Call log | This scanner's calls. Filter by channel, department, system, TGID, unit or service. **Export CSV…** writes everything that matches. ▶ plays a recording. **Sticky calls** (under **Options**) keeps a conversation on one line and one recording: see below |
 | Lists | **Load favorites lists**, then expand nodes to load systems, departments, sites, talkgroups and frequencies. Shows favorites quick keys |
 | Console | Send any command (e.g. `MDL`, `GLT,SYS,14`) and see every reply |
 
-**Sticky call log:** normally every transmission is a line of its own. With **Sticky calls within** ticked, a transmission on the same system and the same talkgroup or channel, starting before the scanner's delay time has run out, updates the last line instead: end time, length (first key-up to last), strongest RSSI, and all the unit IDs that talked. A different talkgroup or channel always starts a new line. Set the box to your scanner's delay time (the scanner doesn't report it). On analog channels with a CTCSS/DCS tone, a key-up first seen before the tone is decoded still counts as the same channel. The line has one recording, with the gaps between key-ups left out, and is saved to the call log when it closes.
+**Sticky call log:** normally every transmission is a line of its own. With **Sticky calls within** ticked under **Options**, a transmission on the same system and the same talkgroup or channel, starting before the scanner's delay time has run out, updates the last line instead: end time, length (first key-up to last), strongest RSSI, and all the unit IDs that talked. A different talkgroup or channel always starts a new line. Set the box to your scanner's delay time (the scanner doesn't report it). On analog channels with a CTCSS/DCS tone, a key-up first seen before the tone is decoded still counts as the same channel. The line has one recording, with the gaps between key-ups left out, and is saved to the call log when it closes.
 
 **Overview** shows every scanner at a glance and all calls combined. **Add scanner** creates another tab, and the × on a tab removes that scanner. Its logged calls are kept.
 
