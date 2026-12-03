@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 (2026-12-03)
 
 ### Signal finder: identify with a scanner
 - **Listen on scanner:** select a found signal, pick a connected scanner under **Identify with**, and press **Listen on scanner**. The scanner stops scanning and holds on that frequency (quick search hold on Uniden scanners; the radio's own tune command on the others). For up to the set time (20 s by default) the app reads what the scanner reports: whether the squelch opens and for how long, the CTCSS tone, DCS code or P25 NAC, whether it's digital, the mode and the signal strength. It stops early once the same tone has been seen a few times. The scanner stays on the frequency afterwards so you can keep listening; set it scanning again when you're done.
