@@ -164,7 +164,7 @@ ScannerMasterControl.sln
 | **4. Lists + multi-scanner** | GLT list browser, quick keys, multiple sessions side by side | An SDS100 and an SDS200 run together in one window |
 | **5. Polish / release** | Portable single-file exe, README, DESIGN.md, settings persistence, crash logging | Tagged v1.0 release |
 
-**Later ideas:** read and write favorites on the SD card in Mass Storage mode, a waterfall or spectrum view if the firmware exposes it **[verify]**, a web or remote UI, alert rules (for example, notify on a given TGID or UID), and streaming to Broadcastify or Icecast.
+**Later ideas:** read and write favorites on the SD card in Mass Storage mode, a waterfall or spectrum view if the firmware exposes it **[verify]** (an SDR-based signal finder is planned separately in [PLAN-SDR.md](PLAN-SDR.md)), a web or remote UI, alert rules (for example, notify on a given TGID or UID), and streaming to Broadcastify or Icecast.
 
 ---
 

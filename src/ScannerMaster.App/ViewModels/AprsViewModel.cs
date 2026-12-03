@@ -121,6 +121,9 @@ internal static class AprsText
 /// <summary>The APRS tab: packets decoded from every scanner's audio (or from WAV files), and a station list.</summary>
 public sealed partial class AprsViewModel : ObservableObject, IDisposable
 {
+    /// <summary>Accessible name of the tab.</summary>
+    public override string ToString() => "APRS";
+
     private const int MaxRows = 2000;
 
     private readonly AprsLog _log;

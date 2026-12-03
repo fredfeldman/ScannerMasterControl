@@ -57,6 +57,22 @@ public sealed class WindowPlacement
 }
 
 /// <summary>Preferences, stored in settings.json (see <see cref="ScannerMaster.Core.AppPaths"/>).</summary>
+/// <summary>The Signal finder tab's choices and the frequencies the user ignores.</summary>
+public sealed class SignalFinderSettings
+{
+    public string Source { get; set; } = "Simulated";
+    public double StartMHz { get; set; } = 136;
+    public double StopMHz { get; set; } = 174;
+    public double BinKHz { get; set; } = 5;
+    public int LnaDb { get; set; } = 16;
+    public int VgaDb { get; set; } = 20;
+    public bool Amp { get; set; }
+    public double ThresholdDb { get; set; } = 10;
+    public string ToolsFolder { get; set; } = "";
+    public string CsvFile { get; set; } = "";
+    public List<long> IgnoredHz { get; set; } = [];
+}
+
 public sealed class AppSettings
 {
     public List<ScannerSettings> Scanners { get; set; } = [];
@@ -67,6 +83,8 @@ public sealed class AppSettings
     public WindowPlacement? Window { get; set; }
 
     public RemoteSettings Remote { get; set; } = new();
+
+    public SignalFinderSettings SignalFinder { get; set; } = new();
 
     // Phase 2/3 single-scanner fields, read once and moved into Scanners[0].
     public string? SerialPort { get; set; }

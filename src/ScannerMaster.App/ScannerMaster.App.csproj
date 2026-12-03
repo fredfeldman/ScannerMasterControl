@@ -23,6 +23,7 @@
     <ProjectReference Include="..\ScannerMaster.Aprs\ScannerMaster.Aprs.csproj" />
     <ProjectReference Include="..\Uniden.Simulator\Uniden.Simulator.csproj" />
     <ProjectReference Include="..\ScannerMaster.Drivers\ScannerMaster.Drivers.csproj" />
+    <ProjectReference Include="..\ScannerMaster.Sdr\ScannerMaster.Sdr.csproj" />
   </ItemGroup>
 
   <ItemGroup>

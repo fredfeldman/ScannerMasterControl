@@ -87,6 +87,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         Tabs.Add(Overview);
         FrequencyLists = new FrequencyListsViewModel(this);
         Tabs.Add(FrequencyLists);
+        SignalFinder = new SignalFinderViewModel(this, app);
+        Tabs.Add(SignalFinder);
         Aprs = new AprsViewModel(ui);
         Tabs.Add(Aprs);
         foreach (var s in app.Scanners) AddTab(s);
@@ -106,6 +108,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public FrequencyListsViewModel FrequencyLists { get; }
 
+    public SignalFinderViewModel SignalFinder { get; }
+
     public AprsViewModel Aprs { get; }
 
     public ObservableCollection<ScannerViewModel> Scanners { get; } = [];
@@ -113,6 +117,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     partial void OnSelectedTabChanged(object? value)
     {
         if (value == FrequencyLists) FrequencyLists.RefreshScannersCommand.Execute(null);
+        if (value == SignalFinder) SignalFinder.RefreshTargets();
     }
 
     [RelayCommand]
@@ -228,5 +233,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _bridge.Dispose();
         foreach (var s in Scanners.ToList()) await s.DisposeAsync();
         Aprs.Dispose();
+        SignalFinder.Dispose();
     }
 }

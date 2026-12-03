@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Signal finder: reads SDR sweeps (hackrf_sweep, rtl_power, soapy_power, CSV files, simulated), finds signals in use and matches them to a band plan. Receive only.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Uniden.Simulator\Uniden.Simulator.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -31,6 +31,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Uniden.Simulator", "src\Uni
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScannerMaster.Drivers", "src\ScannerMaster.Drivers\ScannerMaster.Drivers.csproj", "{C31B54C2-FE60-471A-A333-003F9D1CF273}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScannerMaster.Sdr", "src\ScannerMaster.Sdr\ScannerMaster.Sdr.csproj", "{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -185,6 +187,18 @@ Global
 		{C31B54C2-FE60-471A-A333-003F9D1CF273}.Release|x64.Build.0 = Release|Any CPU
 		{C31B54C2-FE60-471A-A333-003F9D1CF273}.Release|x86.ActiveCfg = Release|Any CPU
 		{C31B54C2-FE60-471A-A333-003F9D1CF273}.Release|x86.Build.0 = Release|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Debug|x64.Build.0 = Debug|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Debug|x86.Build.0 = Debug|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Release|x64.ActiveCfg = Release|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Release|x64.Build.0 = Release|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Release|x86.ActiveCfg = Release|Any CPU
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -202,5 +216,6 @@ Global
 		{F7D57AD8-6A85-4225-8F8E-D00998728F76} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{F73FB2E8-84D2-4206-A4A0-3EDF9C7C572B} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{C31B54C2-FE60-471A-A333-003F9D1CF273} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{771DC2EB-DFA0-4A4D-A0D6-8C664384152A} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

@@ -16,6 +16,7 @@ A Windows app to control, monitor, log and record **Uniden SDS100, SDS150 and SD
 - **Multiple scanners:** an Overview tab with a live tile for each scanner and a combined call log.
 - **Web remote access:** control and monitor from a phone, tablet or another PC on your network, in any browser.
 - **Frequency lists:** keep your own lists, import and export CSV, copy favorites lists from the scanner, and write lists to its microSD card.
+- **Signal finder:** sweep a band with an SDR (HackRF, RTL-SDR, or SoapySDR radios such as a bladeRF), see the spectrum and waterfall, find the frequencies in use, and add them to a frequency list for the scanner.
 - **APRS decoder:** decodes APRS / 1200-baud packet from the scanner's audio, live or from recordings, with a packet log and a list of stations heard.
 - **Card backup and restore:** save and restore the scanner's favorites and settings, and export or import the app's scanner profiles.
 - **Robust connection:** it reconnects automatically after a USB unplug or network drop, and releases the scanner cleanly when you close it.
@@ -60,6 +61,31 @@ The **Frequency lists** tab keeps your own channel lists, saved automatically.
 **Writing to the card:** the app copies the file layout from a conventional favorites list already on your card, such as an FRS/GMRS list. It changes only names, frequencies, modulation and avoid, and clears tone squelch and location limits. If the card has no conventional list to copy from, it refuses. Backups are kept in `%LocalAppData%\ScannerMasterControl\card-backups`.
 
 **Scanner profiles:** on the Overview tab, **Export profiles…** saves the app's scanner setups (connection, audio and recording options) to a `.smcprofiles.json` file, and **Import profiles…** adds them on another PC.
+
+### Signal finder
+
+The **Signal finder** tab sweeps a band with a software-defined radio and lists the frequencies in use, so you can put them in the scanner.
+
+1. Choose a **Source**:
+   - **HackRF**: needs `hackrf_sweep` from the [HackRF tools](https://github.com/greatscottgadgets/hackrf/releases). Sweeps 1 MHz-6 GHz very quickly.
+   - **RTL-SDR**: needs `rtl_power` from the rtl-sdr tools. About 24-1766 MHz, slower.
+   - **SoapySDR**: needs `soapy_power` (from the PothosSDR or radioconda installs). Works with any SoapySDR radio, such as a bladeRF, Airspy or SDRplay.
+   - **Recorded sweep (CSV file)**: replays a `hackrf_sweep` or `rtl_power` CSV.
+   - **Simulated**: a made-up sweep that follows the simulated SDS200, for trying the tab without hardware.
+
+   The app looks for the tool in **Tools folder** if you set one, then on PATH, then in the usual install folders.
+2. Pick a **Band** (or type the range in MHz) and a bin width. Bins of 5 kHz or less separate neighbouring channels; wider bins sweep faster.
+3. Press **Start**. The top pane shows the latest sweep (blue), the average (green) and the max hold (orange), with a waterfall below. Marks along the top are the found signals: green new, blue already in one of your lists, grey ignored. Click one to select it.
+4. **Found signals** lists each signal on its channel, with a suggested name, band, mode, bandwidth, peak, SNR, hits, how busy it is and time on air. Hints say if it looks like broadcast, a control channel or carrier, or voice traffic. Let it run for a while: busy channels show up quickly, quiet ones need minutes.
+
+| Task | How |
+|---|---|
+| Put signals on the scanner | Select them (edit the name if you like), choose a list in **Add to**, press **Add to list**. Then, on **Frequency lists**, use **Write to SD card**. |
+| Hide birdies and broadcast | Select them and press **Ignore**. They stay ignored in later sweeps; untick **Hide ignored** to see them. |
+| Only see what you don't have | Tick **New only** |
+| Save the results | **Export CSV…** |
+
+**Gain:** for the HackRF, LNA 16 dB and VGA 20 dB are a good start. Leave **Amp** off near strong transmitters: too much signal can damage the receiver. **Threshold** is how far above the noise floor a signal must be to count (10 dB by default).
 
 ### APRS
 
@@ -178,6 +204,7 @@ For every type, calls are logged and recorded, and APRS can be decoded, from lin
 The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network. The following are **not yet confirmed on hardware**:
 - SDS200 network audio. The scanner tested refused RTSP after its first connection; the client is tested against a simulated server.
 - Line-in recording on real scanner audio.
+- The Signal finder with real SDR hardware (HackRF, RTL-SDR, SoapySDR). It is tested with simulated sweeps and with the tools' CSV format.
 - APRS decoding on real scanner audio. The decoder is tested with generated signals, including noise, de-emphasis and 8 kHz audio.
 - An SDS100, and every non-SDS scanner type (see [Supported scanners](#supported-scanners)).
 - Key codes other than Func.

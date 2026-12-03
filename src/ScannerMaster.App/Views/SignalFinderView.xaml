@@ -1,0 +1,154 @@
+<UserControl x:Class="ScannerMaster.App.Views.SignalFinderView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:ScannerMaster.App.ViewModels"
+             xmlns:controls="clr-namespace:ScannerMaster.App.Controls"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:SignalFinderViewModel}">
+    <DockPanel Margin="12">
+        <!-- Source and range -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <WrapPanel>
+                <TextBlock Text="Signal finder" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" />
+                <TextBlock Text="Source" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox Width="210" ItemsSource="{Binding Sources}" SelectedItem="{Binding Source}" AutomationProperties.Name="Source"
+                          IsEnabled="{Binding IsIdle}" ToolTip="{Binding SourceHelp}" />
+                <TextBlock Text="Band" VerticalAlignment="Center" Margin="12,0,6,0" />
+                <ComboBox Width="210" ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset}" AutomationProperties.Name="Band"
+                          IsEnabled="{Binding IsIdle}" />
+                <TextBlock Text="From" VerticalAlignment="Center" Margin="12,0,6,0" />
+                <TextBox Width="80" Text="{Binding StartMHz, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Start MHz"
+                         IsEnabled="{Binding IsIdle}" />
+                <TextBlock Text="to" VerticalAlignment="Center" Margin="6,0" />
+                <TextBox Width="80" Text="{Binding StopMHz, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Stop MHz"
+                         IsEnabled="{Binding IsIdle}" />
+                <TextBlock Text="MHz, bins" VerticalAlignment="Center" Margin="6,0" />
+                <ComboBox Width="80" ItemsSource="{Binding BinChoices}" Text="{Binding BinKHz}" IsEditable="True" AutomationProperties.Name="Bin width kHz"
+                          IsEnabled="{Binding IsIdle}"
+                          ToolTip="Bin width in kHz. Narrow bins (5 kHz or less) separate neighbouring channels; wide bins sweep faster." />
+                <TextBlock Text="kHz" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <Button Content="Start" Command="{Binding StartCommand}" Margin="14,0,0,0" MinWidth="70" />
+                <Button Content="Stop" Command="{Binding StopCommand}" Margin="6,0,0,0" MinWidth="70" />
+            </WrapPanel>
+            <WrapPanel Margin="0,6,0,0">
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsTool, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Tools folder" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox Width="220" Text="{Binding ToolsFolder}" AutomationProperties.Name="Tools folder"
+                             ToolTip="Where hackrf_sweep, rtl_power or soapy_power is. Leave empty to search PATH and the usual install folders." />
+                    <Button Content="…" Command="{Binding BrowseToolsCommand}" Margin="4,0,0,0" AutomationProperties.Name="Browse for the tools folder" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsHackrf, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
+                    <TextBlock Text="LNA" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox Width="40" Text="{Binding LnaDb}" AutomationProperties.Name="LNA gain dB" ToolTip="RF (LNA) gain, 0-40 dB in 8 dB steps" />
+                    <TextBlock Text="VGA" VerticalAlignment="Center" Margin="8,0,6,0" />
+                    <TextBox Width="40" Text="{Binding VgaDb}" AutomationProperties.Name="VGA gain dB" ToolTip="Baseband (VGA) gain, 0-62 dB in 2 dB steps" />
+                    <CheckBox Content="Amp" IsChecked="{Binding Amp}" VerticalAlignment="Center" Margin="10,0,0,0"
+                              ToolTip="The HackRF's 14 dB front-end amplifier. Leave it off near strong transmitters: too much signal can damage the receiver." />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsTool, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
+                    <TextBlock Text="Gain" VerticalAlignment="Center" Margin="0,0,6,0"
+                               Visibility="{Binding IsHackrf, Converter={StaticResource InverseBoolToVis}}" />
+                    <TextBox Width="40" Text="{Binding LnaDb}" AutomationProperties.Name="Gain dB"
+                             Visibility="{Binding IsHackrf, Converter={StaticResource InverseBoolToVis}}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsCsv, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="CSV file" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox Width="320" Text="{Binding CsvFile}" AutomationProperties.Name="CSV file" />
+                    <Button Content="…" Command="{Binding BrowseCsvCommand}" Margin="4,0,0,0" AutomationProperties.Name="Browse for a CSV file" />
+                </StackPanel>
+                <TextBlock Text="Threshold" VerticalAlignment="Center" Margin="12,0,6,0" />
+                <Slider Width="110" Minimum="4" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding ThresholdDb}"
+                        VerticalAlignment="Center" AutomationProperties.Name="Threshold dB above the noise floor"
+                        ToolTip="How far above the noise floor a signal must be to count" />
+                <TextBlock Text="{Binding ThresholdDb, StringFormat={}{0:0} dB}" VerticalAlignment="Center" Margin="6,0,0,0" MinWidth="36" />
+                <Button Content="Reset max hold" Command="{Binding ResetMaxHoldCommand}" Margin="12,0,0,0" />
+            </WrapPanel>
+        </StackPanel>
+
+        <!-- Status line -->
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Opacity="0.85" TextWrapping="Wrap" AutomationProperties.Name="Status">
+            <Run Text="{Binding Status, Mode=OneWay}" />
+            <Run Text="{Binding SourceHelp, Mode=OneWay}" Foreground="Gray" />
+        </TextBlock>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="5*" MinHeight="160" />
+                <RowDefinition Height="8" />
+                <RowDefinition Height="4*" MinHeight="140" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" CornerRadius="4" ClipToBounds="True">
+                <controls:SpectrumDisplay Finder="{Binding Finder}" Candidates="{Binding Candidates}" Selected="{Binding SelectedCandidate}"
+                                          AutomationProperties.Name="Spectrum and waterfall"
+                                          ToolTip="Blue: latest sweep. Green: average. Orange: max hold. Marks along the top are found signals (green new, blue already in a list, grey ignored); click one to select it." />
+            </Border>
+
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Height="8" Background="Transparent" ResizeDirection="Rows" />
+
+            <DockPanel Grid.Row="2">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <WrapPanel>
+                        <TextBlock Text="Found signals" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <CheckBox Content="New only" IsChecked="{Binding NewOnly}" VerticalAlignment="Center"
+                                  ToolTip="Hide signals already in one of your frequency lists" />
+                        <CheckBox Content="Hide ignored" IsChecked="{Binding HideIgnored}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        <TextBlock Text="Add to" VerticalAlignment="Center" Margin="16,0,6,0" />
+                        <ComboBox Width="200" ItemsSource="{Binding AddTargets}" SelectedItem="{Binding AddTarget}" AutomationProperties.Name="Add to list" />
+                        <Button Content="Add to list" Command="{Binding AddToListCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0"
+                                ToolTip="Add the selected signals to the chosen frequency list (from there, Write to SD card puts them on the scanner)" />
+                        <Button Content="Frequency lists" Command="{Binding ShowListsCommand}" Margin="6,0,0,0" ToolTip="Open the Frequency lists tab" />
+                        <Button Content="Ignore" Command="{Binding IgnoreCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="16,0,0,0"
+                                ToolTip="Ignore the selected signals from now on (birdies, broadcast, your own equipment)" />
+                        <Button Content="Unignore" Command="{Binding UnignoreCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0" />
+                        <Button Content="Clear" Command="{Binding ClearCommand}" Margin="6,0,0,0" ToolTip="Forget the found signals and start counting again" />
+                        <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="6,0,0,0" />
+                    </WrapPanel>
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" AutomationProperties.Name="Summary" />
+                <DataGrid x:Name="CandidatesGrid" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}"
+                          AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Extended"
+                          Background="Transparent" RowBackground="Transparent" BorderThickness="0"
+                          AutomationProperties.Name="Found signals">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="" Width="18" IsReadOnly="True">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Ellipse Width="8" Height="8" ToolTip="On now">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{StaticResource RxOff}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsOn}" Value="True">
+                                                        <Setter Property="Fill" Value="{StaticResource RxOn}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="MHz" Binding="{Binding Frequency, Mode=OneWay}" Width="90" FontWeight="SemiBold" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Name (editable)" Binding="{Binding Name}" Width="170" />
+                        <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="70" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Band" Binding="{Binding Band, Mode=OneWay}" Width="100" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Mode" Binding="{Binding Modulation, Mode=OneWay}" Width="62" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Width" Binding="{Binding Bandwidth, Mode=OneWay}" Width="70" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Peak dB" Binding="{Binding Peak, Mode=OneWay}" Width="76" IsReadOnly="True" />
+                        <DataGridTextColumn Header="SNR" Binding="{Binding Snr, Mode=OneWay}" Width="52" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Hits" Binding="{Binding Hits, Mode=OneWay}" Width="52" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Busy" Binding="{Binding Duty, Mode=OneWay}" Width="56" IsReadOnly="True" />
+                        <DataGridTextColumn Header="On time" Binding="{Binding OnTime, Mode=OneWay}" Width="76" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeen, Mode=OneWay}" Width="86" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Offset" Binding="{Binding Offset, Mode=OneWay}" Width="70" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Hint" Binding="{Binding Hint, Mode=OneWay}" Width="*" IsReadOnly="True" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

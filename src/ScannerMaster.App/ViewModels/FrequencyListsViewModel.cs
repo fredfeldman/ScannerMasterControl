@@ -127,6 +127,31 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         return item;
     }
 
+    /// <summary>
+    /// Appends entries to a list (or to a new list called <paramref name="newListName"/> when
+    /// <paramref name="target"/> is null), saves it and selects it. Used by the Signal finder.
+    /// </summary>
+    public SavedList AddEntries(SavedList? target, string newListName, IEnumerable<FrequencyEntry> entries)
+    {
+        target ??= AddList(new FrequencyList { Name = newListName, Source = "Found with the Signal finder" });
+        if (SelectedList != target) SelectedList = target;
+        foreach (var e in entries) Entries.Add(e);
+        Save(target);
+        target.RefreshSummary();
+        return target;
+    }
+
+    /// <summary>Every conventional frequency in the saved lists, sorted (for "already known" checks).</summary>
+    public long[] KnownFrequencies()
+    {
+        var all = Lists.SelectMany(l => l == SelectedList ? Entries.AsEnumerable() : l.List.Entries)
+            .Where(e => e.Kind == EntryKind.Conventional && e.FrequencyHz is not null)
+            .Select(e => e.FrequencyHz!.Value)
+            .ToArray();
+        Array.Sort(all);
+        return all;
+    }
+
     private string UniquePath(string name)
     {
         var safe = string.Concat(name.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();

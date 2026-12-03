@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder (SDR)
+- New **Signal finder** tab: sweep a range with an SDR, see the spectrum and a waterfall, and get a list of the signals in use, ready to add to a frequency list and from there to the scanner's SD card.
+- Sources: **HackRF** (`hackrf_sweep`), **RTL-SDR** (`rtl_power`), **SoapySDR** (`soapy_power`, for a bladeRF, Airspy, SDRplay and others), a **recorded sweep CSV**, or a **simulated** sweep that follows the simulated SDS200, so it can be tried without hardware. The tools are found in a chosen folder, on PATH or in their usual install folders.
+- Each found signal is snapped to the US band plan's channel raster, named where it's a known channel (marine, NOAA weather, MURS, FRS/GMRS, AAR railroad), and measured: peak, SNR, bandwidth, hits, how busy it is and time on air. Hints point out wideband (broadcast), continuous (control channel or carrier) and come-and-go (voice) signals.
+- Signals already in one of your frequency lists show as **Known**; **Ignore** hides birdies and other unwanted signals in later sweeps too.
+- **Add to list** adds the selected signals to a frequency list or a new one, with a note of what was measured. **Export CSV…** saves the found list.
+- Not yet tried with real SDR hardware.
+
 ## 1.7.0 (2026-12-03)
 
 ### More scanners
