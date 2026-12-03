@@ -13,13 +13,16 @@ namespace ScannerMaster.App.Controls;
 /// <summary>
 /// Spectrum (latest, average and max-hold traces) over a scrolling waterfall, drawn from a
 /// <see cref="SignalFinder"/>'s grid about ten times a second. Found signals are marked along the top
-/// (green new, blue known, grey ignored); clicking picks the nearest one.
+/// (green new, blue known, grey ignored); clicking picks the nearest one. The user's own channels are
+/// ticked along the frequency axis. Zoom with the wheel, a double-click or by dragging across a range;
+/// right-click shows the whole sweep again. The waterfall keeps its history through zooming.
 /// </summary>
 public sealed class SpectrumDisplay : FrameworkElement
 {
     private const int WaterfallRows = 300;
     private const double AxisHeight = 18;
     private const double LeftMargin = 34;
+    private const int HistoryColumns = 8192;
 
     private static readonly Brush Background = Frozen(new SolidColorBrush(Color.FromRgb(0x0B, 0x0D, 0x12)));
     private static readonly Pen GridPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x40, 0x80, 0x90, 0xA0)), 1));
@@ -32,6 +35,8 @@ public sealed class SpectrumDisplay : FrameworkElement
     private static readonly Brush NewBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x6B)));
     private static readonly Brush KnownBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x2F, 0x7D, 0xE1)));
     private static readonly Brush IgnoredBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70)));
+    private static readonly Brush ListedBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x6F, 0xA8, 0xFF)));
+    private static readonly Brush DragBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)));
     private static readonly Typeface Face = new("Segoe UI");
     private static readonly int[] Palette = BuildPalette();
 
@@ -45,6 +50,15 @@ public sealed class SpectrumDisplay : FrameworkElement
     private int _wfWidth;
     private Point? _mouse;
     private bool _snapRange = true;
+
+    // Waterfall history: the newest line first, each the whole sweep at up to HistoryColumns columns.
+    private readonly float[][] _history = new float[WaterfallRows][];
+    private int _historyCount, _historyHead;
+    private FrequencyWindow _wfView;
+
+    // Mouse drag to zoom.
+    private double? _dragFrom;
+    private bool _dragging;
 
     public SpectrumDisplay()
     {
@@ -83,6 +97,42 @@ public sealed class SpectrumDisplay : FrameworkElement
         set => SetValue(SelectedProperty, value);
     }
 
+    public static readonly DependencyProperty KnownChannelsProperty = DependencyProperty.Register(nameof(KnownChannels), typeof(IReadOnlyList<NamedChannel>), typeof(SpectrumDisplay),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>The user's own channels (from the frequency lists), by frequency, ticked along the axis.</summary>
+    public IReadOnlyList<NamedChannel>? KnownChannels
+    {
+        get => (IReadOnlyList<NamedChannel>?)GetValue(KnownChannelsProperty);
+        set => SetValue(KnownChannelsProperty, value);
+    }
+
+    public static readonly DependencyProperty ViewProperty = DependencyProperty.Register(nameof(View), typeof(FrequencyWindow?), typeof(SpectrumDisplay),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, _) => ((SpectrumDisplay)d).OnViewChanged()));
+
+    /// <summary>The zoomed range shown, or null for the whole sweep.</summary>
+    public FrequencyWindow? View
+    {
+        get => (FrequencyWindow?)GetValue(ViewProperty);
+        set => SetValue(ViewProperty, value);
+    }
+
+    private void OnViewChanged()
+    {
+        if (_drawn is null) return;
+        RebuildWaterfall();
+    }
+
+    /// <summary>The range drawn: the zoomed view, kept inside the sweep, or the whole sweep.</summary>
+    private FrequencyWindow Shown(SpectrumGrid g)
+    {
+        var all = FrequencyWindow.Of(g);
+        return View is { } v && v.StartHz < g.StopHz && v.StopHz > g.StartHz ? v.Within(all, MinSpan(g)) : all;
+    }
+
+    /// <summary>Zoom no further than about 40 bins across the screen.</summary>
+    private static double MinSpan(SpectrumGrid g) => Math.Max(g.BinHz * 40, 10_000);
+
     private static T Frozen<T>(T f) where T : Freezable
     {
         f.Freeze();
@@ -113,13 +163,16 @@ public sealed class SpectrumDisplay : FrameworkElement
             _version = g.Version;
             if (f != _drawn)
             {
-                ResetWaterfall(width);
+                _historyCount = 0;
+                _historyHead = 0;
                 _snapRange = true;
+                if (View is { } v && (v.StopHz <= g.StartHz || v.StartHz >= g.StopHz)) View = null;
             }
             _drawn = f;
             UpdateRange();
-            if (width != _wfWidth) ResetWaterfall(width);
-            if (changed) AddWaterfallLine();
+            if (changed) AddHistory();
+            if (width != _wfWidth || Shown(g) != _wfView) ResetWaterfall(width);
+            else if (changed) AddWaterfallLine();
         }
         InvalidateVisual();
     }
@@ -139,30 +192,82 @@ public sealed class SpectrumDisplay : FrameworkElement
         _snapRange = false;
     }
 
+    private void AddHistory()
+    {
+        var columns = Math.Min(_latest.Length, HistoryColumns);
+        _historyHead = (_historyHead + WaterfallRows - 1) % WaterfallRows;
+        _history[_historyHead] = columns == _latest.Length ? (float[])_latest.Clone() : Reduce(_latest, columns);
+        _historyCount = Math.Min(_historyCount + 1, WaterfallRows);
+    }
+
+    private void RebuildWaterfall()
+    {
+        if (_drawn is null) return;
+        lock (_drawn.SyncRoot) ResetWaterfall(Math.Max(1, (int)(ActualWidth - LeftMargin)));
+        InvalidateVisual();
+    }
+
+    /// <summary>Redraws the whole waterfall from the history for the range shown now.</summary>
     private void ResetWaterfall(int width)
     {
         _wfWidth = width;
         _wfPixels = new int[width * WaterfallRows];
         Array.Fill(_wfPixels, Palette[0]);
         _waterfall = new WriteableBitmap(width, WaterfallRows, 96, 96, PixelFormats.Bgr32, null);
+        if (_drawn is { } f)
+        {
+            _wfView = Shown(f.Grid);
+            for (var line = 0; line < _historyCount; line++) PaintLine(line, _history[(_historyHead + line) % WaterfallRows]);
+        }
         _waterfall.WritePixels(new Int32Rect(0, 0, width, WaterfallRows), _wfPixels, width * 4, 0);
     }
 
     private void AddWaterfallLine()
     {
-        if (_waterfall is null) return;
+        if (_waterfall is null || _historyCount == 0) return;
         var w = _wfWidth;
         Array.Copy(_wfPixels, 0, _wfPixels, w, w * (WaterfallRows - 1));
-        var column = Reduce(_latest, w);
+        PaintLine(0, _history[_historyHead]);
+        _waterfall.WritePixels(new Int32Rect(0, 0, w, WaterfallRows), _wfPixels, w * 4, 0);
+    }
+
+    /// <summary>Colours waterfall line <paramref name="line"/> (0 = top) from one history line, over the range shown.</summary>
+    private void PaintLine(int line, float[] bins)
+    {
+        if (_drawn is not { } f) return;
+        var g = f.Grid;
+        var w = _wfWidth;
+        var column = ReduceRange(bins, w, IndexIn(bins.Length, g, _wfView.StartHz), IndexIn(bins.Length, g, _wfView.StopHz));
         // The noise floor (about 10 dB above the bottom of the range) maps to near black.
         var bottom = _lo + 12;
         var scale = 255f / Math.Max(1, _hi - bottom);
+        var row = line * w;
         for (var x = 0; x < w; x++)
         {
             var v = column[x];
-            _wfPixels[x] = float.IsNaN(v) ? Palette[0] : Palette[(int)Math.Clamp((v - bottom) * scale, 0, 255)];
+            _wfPixels[row + x] = float.IsNaN(v) ? Palette[0] : Palette[(int)Math.Clamp((v - bottom) * scale, 0, 255)];
         }
-        _waterfall.WritePixels(new Int32Rect(0, 0, w, WaterfallRows), _wfPixels, w * 4, 0);
+    }
+
+    /// <summary>Position of <paramref name="hz"/> in an array of <paramref name="length"/> bins covering the whole sweep.</summary>
+    private static double IndexIn(int length, SpectrumGrid g, double hz) => (hz - g.StartHz) / (g.StopHz - g.StartHz) * length;
+
+    /// <summary>The strongest bin under each of <paramref name="columns"/> pixel columns, for bins <paramref name="from"/> to <paramref name="to"/> (fractional).</summary>
+    private static float[] ReduceRange(float[] bins, int columns, double from, double to)
+    {
+        var result = new float[columns];
+        var n = bins.Length;
+        var per = (to - from) / columns;
+        for (var x = 0; x < columns; x++)
+        {
+            var a = (int)Math.Floor(from + x * per);
+            var b = Math.Max(a, (int)Math.Ceiling(from + (x + 1) * per) - 1);
+            var v = float.NaN;
+            for (var i = Math.Max(0, a); i <= b && i < n; i++)
+                if (!float.IsNaN(bins[i]) && (float.IsNaN(v) || bins[i] > v)) v = bins[i];
+            result[x] = v;
+        }
+        return result;
     }
 
     /// <summary>The strongest bin under each of <paramref name="columns"/> pixel columns.</summary>
@@ -212,8 +317,17 @@ public sealed class SpectrumDisplay : FrameworkElement
         }
     }
 
-    private double XOf(double hz, SpectrumGrid g, Rect r) => r.Left + (hz - g.StartHz) / (g.StopHz - g.StartHz) * r.Width;
-    private double HzOf(double x, SpectrumGrid g, Rect r) => g.StartHz + (x - r.Left) / r.Width * (g.StopHz - g.StartHz);
+    private double XOf(double hz, SpectrumGrid g, Rect r)
+    {
+        var v = Shown(g);
+        return r.Left + (hz - v.StartHz) / v.SpanHz * r.Width;
+    }
+
+    private double HzOf(double x, SpectrumGrid g, Rect r)
+    {
+        var v = Shown(g);
+        return v.StartHz + (x - r.Left) / r.Width * v.SpanHz;
+    }
     private double YOf(float db, Rect r) => r.Bottom - (db - _lo) / (_hi - _lo) * r.Height;
 
     private FormattedText Text(string s, double size = 10, Brush? brush = null) =>
@@ -241,9 +355,10 @@ public sealed class SpectrumDisplay : FrameworkElement
         }
 
         // Frequency axis.
-        var span = g.StopHz - g.StartHz;
+        var view = Shown(g);
+        var span = view.SpanHz;
         var step = NiceStep(span / Math.Max(1, r.Width / 90));
-        for (var hz = Math.Ceiling(g.StartHz / step) * step; hz <= g.StopHz; hz += step)
+        for (var hz = Math.Ceiling(view.StartHz / step) * step; hz <= view.StopHz; hz += step)
         {
             var x = XOf(hz, g, r);
             dc.DrawLine(GridPen, new Point(x, r.Top), new Point(x, r.Bottom));
@@ -253,9 +368,25 @@ public sealed class SpectrumDisplay : FrameworkElement
 
         // Traces.
         var columns = Math.Max(1, (int)r.Width);
-        DrawTrace(dc, Reduce(_max, columns), MaxPen, r);
-        DrawTrace(dc, Reduce(_average, columns), AveragePen, r);
-        DrawTrace(dc, Reduce(_latest, columns), LatestPen, r);
+        var (from, to) = (IndexIn(_latest.Length, g, view.StartHz), IndexIn(_latest.Length, g, view.StopHz));
+        DrawTrace(dc, ReduceRange(_max, columns, from, to), MaxPen, r);
+        DrawTrace(dc, ReduceRange(_average, columns, from, to), AveragePen, r);
+        DrawTrace(dc, ReduceRange(_latest, columns, from, to), LatestPen, r);
+
+        // The user's own channels, ticked up from the axis; named when there's room.
+        if (KnownChannels is { Count: > 0 } known)
+        {
+            var inView = known.Where(k => view.Contains(k.Hz)).ToList();
+            var named = inView.Count > 0 && r.Width / inView.Count >= 70;
+            foreach (var k in inView)
+            {
+                var x = XOf(k.Hz, g, r);
+                dc.DrawRectangle(ListedBrush, null, new Rect(x - 1, r.Bottom - 6, 2, 6));
+                if (!named || string.IsNullOrEmpty(k.Name)) continue;
+                var t = Text(k.Name, 9, ListedBrush);
+                dc.DrawText(t, new Point(Math.Clamp(x - t.Width / 2, r.Left, r.Right - t.Width), r.Bottom - 7 - t.Height));
+            }
+        }
 
         // Waterfall.
         if (_waterfall is not null) dc.DrawImage(_waterfall, WaterfallRect);
@@ -264,11 +395,12 @@ public sealed class SpectrumDisplay : FrameworkElement
         if (Candidates is not null)
             foreach (var c in Candidates.OfType<CandidateRow>())
             {
+                if (!view.Contains(c.ChannelHz)) continue;
                 var x = XOf(c.ChannelHz, g, r);
                 var brush = c.Info.Status switch { CandidateStatus.Known => KnownBrush, CandidateStatus.Ignored => IgnoredBrush, _ => NewBrush };
                 dc.DrawRectangle(brush, null, new Rect(x - 1.5, r.Top, 3, c.IsOn ? 9 : 5));
             }
-        if (Selected is { } sel)
+        if (Selected is { } sel && view.Contains(sel.ChannelHz))
         {
             var x = XOf(sel.ChannelHz, g, r);
             dc.DrawLine(SelectedPen, new Point(x, r.Top), new Point(x, ActualHeight));
@@ -283,8 +415,22 @@ public sealed class SpectrumDisplay : FrameworkElement
             var hz = HzOf(m.X, g, r);
             var i = Math.Clamp(g.IndexOf(hz), 0, _latest.Length - 1);
             var level = float.IsNaN(_latest[i]) ? "" : $"  {_latest[i]:0} dB";
-            var t = Text($"{hz / 1e6:0.00000} MHz{level}", 11, Brushes.White);
+            var listed = KnownChannels?.Where(k => Math.Abs(XOf(k.Hz, g, r) - m.X) <= 4).MinBy(k => Math.Abs(k.Hz - hz));
+            var name = listed is null ? "" : $"  · {listed.Name} {listed.Hz / 1e6:0.00000}";
+            var t = Text($"{hz / 1e6:0.00000} MHz{level}{name}", 11, Brushes.White);
             dc.DrawText(t, new Point(Math.Clamp(m.X + 6, r.Left, r.Right - t.Width), r.Bottom - t.Height - 2));
+        }
+
+        // The range being dragged out, and a note while zoomed in.
+        if (_dragging && _dragFrom is { } a && _mouse is { } p)
+        {
+            var (x1, x2) = (Math.Clamp(Math.Min(a, p.X), r.Left, r.Right), Math.Clamp(Math.Max(a, p.X), r.Left, r.Right));
+            dc.DrawRectangle(DragBrush, null, new Rect(x1, r.Top, x2 - x1, ActualHeight - r.Top));
+        }
+        if (view != FrequencyWindow.Of(g))
+        {
+            var t = Text($"Zoomed to {view.StartHz / 1e6:0.###}-{view.StopHz / 1e6:0.###} MHz · right-click for the whole sweep", 10, Brushes.White);
+            dc.DrawText(t, new Point(r.Right - t.Width - 4, r.Top + 2));
         }
     }
 
@@ -325,6 +471,7 @@ public sealed class SpectrumDisplay : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         _mouse = e.GetPosition(this);
+        if (_dragFrom is { } a && Math.Abs(_mouse.Value.X - a) > 4) _dragging = true;
         InvalidateVisual();
     }
 
@@ -336,21 +483,80 @@ public sealed class SpectrumDisplay : FrameworkElement
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        if (Finder is not { } f || Candidates is null) return;
+        if (Finder is not { } f || _drawn != f) return;
+        var x = e.GetPosition(this).X;
+        if (x < LeftMargin) return;
+        if (e.ClickCount == 2)
+        {
+            // Double-click: zoom in four times around the point.
+            Zoom(f.Grid, HzOf(x, f.Grid, SpectrumRect), 0.25);
+            _dragFrom = null;
+            e.Handled = true;
+            return;
+        }
+        _dragFrom = x;
+        _dragging = false;
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        var from = _dragFrom;
+        var dragged = _dragging;
+        _dragFrom = null;
+        _dragging = false;
+        ReleaseMouseCapture();
+        if (Finder is not { } f || _drawn != f || from is not { } a) return;
         var r = SpectrumRect;
         var x = e.GetPosition(this).X;
-        CandidateRow? best = null;
-        var bestDistance = 8.0;   // pixels
-        foreach (var c in Candidates.OfType<CandidateRow>())
+        if (dragged)
         {
-            var d = Math.Abs(XOf(c.ChannelHz, f.Grid, r) - x);
-            if (d < bestDistance)
-            {
-                best = c;
-                bestDistance = d;
-            }
+            // Drag: zoom to the range dragged across.
+            View = FrequencyWindow.Between(HzOf(Math.Clamp(a, r.Left, r.Right), f.Grid, r), HzOf(Math.Clamp(x, r.Left, r.Right), f.Grid, r),
+                FrequencyWindow.Of(f.Grid), MinSpan(f.Grid));
         }
-        if (best is not null) Selected = best;
+        else if (Candidates is not null)
+        {
+            // Click: pick the nearest found signal.
+            CandidateRow? best = null;
+            var bestDistance = 8.0;   // pixels
+            foreach (var c in Candidates.OfType<CandidateRow>())
+            {
+                var d = Math.Abs(XOf(c.ChannelHz, f.Grid, r) - x);
+                if (d < bestDistance)
+                {
+                    best = c;
+                    bestDistance = d;
+                }
+            }
+            if (best is not null) Selected = best;
+        }
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        if (View is null) return;
+        View = null;
+        e.Handled = true;
+    }
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        if (Finder is not { } f || _drawn != f) return;
+        var x = e.GetPosition(this).X;
+        if (x < LeftMargin) return;
+        Zoom(f.Grid, HzOf(x, f.Grid, SpectrumRect), e.Delta > 0 ? 0.8 : 1.25);
+        e.Handled = true;
+    }
+
+    private void Zoom(SpectrumGrid g, double atHz, double factor)
+    {
+        var all = FrequencyWindow.Of(g);
+        var next = Shown(g).ZoomAt(atHz, factor, all, MinSpan(g));
+        View = next.SpanHz >= all.SpanHz - 1 ? null : next;
     }
 
     protected override Size MeasureOverride(Size availableSize) =>

@@ -65,13 +65,25 @@
                     <TextBox Width="320" Text="{Binding CsvFile}" AutomationProperties.Name="CSV file" />
                     <Button Content="…" Command="{Binding BrowseCsvCommand}" Margin="4,0,0,0" AutomationProperties.Name="Browse for a CSV file" />
                 </StackPanel>
+                <TextBlock Text="Band plan" VerticalAlignment="Center" Margin="12,0,6,0" />
+                <ComboBox Width="150" ItemsSource="{Binding BandPlans}" SelectedItem="{Binding BandPlan}" AutomationProperties.Name="Band plan"
+                          IsEnabled="{Binding IsIdle}"
+                          ToolTip="Snaps found signals to channels, names them and offers the band presets. Add your own as JSON files with Edit…" />
+                <Button Content="Edit…" Command="{Binding EditBandPlansCommand}" Margin="4,0,0,0" AutomationProperties.Name="Edit band plans"
+                        ToolTip="Open the band plan folder (the first time, a copy of the United States plan is put there to start from)" />
                 <TextBlock Text="Threshold" VerticalAlignment="Center" Margin="12,0,6,0" />
                 <Slider Width="110" Minimum="4" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding ThresholdDb}"
                         VerticalAlignment="Center" AutomationProperties.Name="Threshold dB above the noise floor"
                         ToolTip="How far above the noise floor a signal must be to count" />
                 <TextBlock Text="{Binding ThresholdDb, StringFormat={}{0:0} dB}" VerticalAlignment="Center" Margin="6,0,0,0" MinWidth="36" />
                 <Button Content="Reset max hold" Command="{Binding ResetMaxHoldCommand}" Margin="12,0,0,0" />
+                <Button Content="Sweep this range" Command="{Binding SweepViewCommand}" Margin="6,0,0,0"
+                        ToolTip="Sweep just the part of the spectrum you've zoomed to (restarts a running sweep)" />
             </WrapPanel>
+            <Border Margin="0,6,0,0" Padding="8,4" CornerRadius="3" Background="#40FF8C00" BorderBrush="#C0FF8C00" BorderThickness="1"
+                    Visibility="{Binding HasOverload, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding OverloadWarning}" TextWrapping="Wrap" AutomationProperties.Name="Overload warning" />
+            </Border>
         </StackPanel>
 
         <!-- Status line -->
@@ -89,8 +101,9 @@
 
             <Border Grid.Row="0" CornerRadius="4" ClipToBounds="True">
                 <controls:SpectrumDisplay Finder="{Binding Finder}" Candidates="{Binding Candidates}" Selected="{Binding SelectedCandidate}"
+                                          KnownChannels="{Binding KnownChannels}" View="{Binding SpectrumView}"
                                           AutomationProperties.Name="Spectrum and waterfall"
-                                          ToolTip="Blue: latest sweep. Green: average. Orange: max hold. Marks along the top are found signals (green new, blue already in a list, grey ignored); click one to select it." />
+                                          ToolTip="Blue: latest sweep. Green: average. Orange: max hold. Marks along the top are found signals (green new, blue already in a list, grey ignored); click one to select it. Ticks on the frequency axis are your own channels. Zoom with the wheel, a double-click or by dragging across a range; right-click for the whole sweep." />
             </Border>
 
             <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Height="8" Background="Transparent" ResizeDirection="Rows" />
@@ -110,10 +123,20 @@
                         <Button Content="Ignore" Command="{Binding IgnoreCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="16,0,0,0"
                                 ToolTip="Ignore the selected signals from now on (birdies, broadcast, your own equipment)" />
                         <Button Content="Unignore" Command="{Binding UnignoreCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0" />
-                        <Button Content="Clear" Command="{Binding ClearCommand}" Margin="6,0,0,0" ToolTip="Forget the found signals and start counting again" />
+                        <Button Content="Clear" Command="{Binding ClearCommand}" Margin="6,0,0,0" ToolTip="Forget the found signals and start counting again (or close the saved sweep shown)" />
                         <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="6,0,0,0" />
                     </WrapPanel>
                 </DockPanel>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <TextBlock Text="Saved sweeps" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox Width="420" ItemsSource="{Binding SavedSweeps}" SelectedItem="{Binding SavedSweep}" AutomationProperties.Name="Saved sweeps"
+                              ToolTip="Every sweep that found something is kept (the last 100), with the names, tones and scanner results you added" />
+                    <Button Content="Open" Command="{Binding OpenSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Open saved sweep"
+                            ToolTip="Show that sweep's signals to review, add to a list, export or listen to again" />
+                    <Button Content="Delete" Command="{Binding DeleteSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Delete saved sweep" />
+                    <TextBlock Text="Showing a saved sweep" Foreground="#FF6FA8FF" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"
+                               Visibility="{Binding IsReviewing, Converter={StaticResource BoolToVis}}" />
+                </WrapPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                     <TextBlock Text="Identify with" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox Width="170" ItemsSource="{Binding Scanners}" SelectedItem="{Binding ListenScanner}" AutomationProperties.Name="Scanner to listen with"

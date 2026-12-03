@@ -28,6 +28,15 @@ public static class AppPaths
 
     public static string AprsLogFile => Path.Combine(DataFolder, "aprs.db");
 
+    /// <summary>The Signal finder's saved sweeps.</summary>
+    public static string SignalsFile => Path.Combine(DataFolder, "signals.db");
+
+    /// <summary>The user's band plans (JSON) for the Signal finder.</summary>
+    public static string BandPlanFolder => Path.Combine(DataFolder, "bandplans");
+
+    /// <summary>Band plans shipped next to the program, if any.</summary>
+    public static string BundledBandPlanFolder => Path.Combine(ExeFolder, "bandplans");
+
     public static string LogFolder => Path.Combine(DataFolder, "logs");
 
     public static string DefaultRecordingFolder => IsPortable

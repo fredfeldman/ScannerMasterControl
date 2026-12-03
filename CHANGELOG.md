@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: saved sweeps, zoom, band plans and an overload warning
+- **Saved sweeps:** every sweep that finds something is kept in `signals.db` (next to `calls.db`), with the names, tones and scanner results you added, and saved every 10 seconds while it runs. Choose one under **Saved sweeps** and press **Open** to see its signals again: add them to a list, export them, or listen to them on a scanner. Names and tones changed there are kept with it. **Delete** removes a sweep (after asking), and the newest 100 are kept. **Clear** closes a saved sweep without deleting it.
+- **Zoom:** on the spectrum, turn the mouse wheel, double-click, or drag across a range to zoom in; right-click to see the whole sweep again. The waterfall keeps its history while you zoom. **Sweep this range** makes the zoomed part the new sweep range, and restarts a running sweep.
+- **Your channels on the spectrum:** frequencies in your frequency lists are ticked along the frequency axis and named when there's room. Pointing at one shows its name.
+- **Band plans:** the United States plan is still built in, and other plans can be added as JSON files (segments with their channel spacing, mode and service; band presets; channels with well-known names). Choose one under **Band plan**. **Edit…** opens the band plan folder, and the first time it puts a copy of the United States plan there to start from. A file that can't be read is named in the status line, with the reason.
+- **Overload warning:** a bar warns when the sweep looks like an overloaded receiver: levels at the top of its range, or many strong signals packed close together (mixing products of strong local signals). It says to lower the gain and turn the HackRF amp off. The clipping level is set from the app's own FFT scaling; with hackrf_sweep and rtl_power it still needs checking on hardware.
+
 ## 1.12.0 (2026-12-03)
 
 ### Tones go to the scanner and to other radios

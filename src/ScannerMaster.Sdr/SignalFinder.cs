@@ -63,6 +63,14 @@ public sealed class SignalFinder
 
     public long RowsProcessed { get; private set; }
 
+    private readonly OverloadMonitor _overload = new();
+
+    /// <summary>Set while recent rows look like an overloaded receiver; null otherwise.</summary>
+    public OverloadWarning? Overload
+    {
+        get { lock (_lock) return _overload.Warning; }
+    }
+
     /// <summary>Total spectrum covered by the rows processed so far, for the sweep rate.</summary>
     public double HzProcessed { get; private set; }
 
@@ -78,6 +86,7 @@ public sealed class SignalFinder
         {
             Grid.Update(row);
             var detections = Detect(row);
+            _overload.Observe(row, detections, Grid.FloorAt);
             var seen = new HashSet<Candidate>();
             foreach (var d in detections)
             {

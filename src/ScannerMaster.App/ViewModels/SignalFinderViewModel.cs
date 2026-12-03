@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -86,6 +87,7 @@ public sealed partial class CandidateRow : ObservableObject
 /// The "Signal finder" tab: sweeps a range with an SDR (libhackrf, libbladeRF, hackrf_sweep, rtl_power, soapy_power), a recorded
 /// sweep CSV or a simulation; shows the spectrum and waterfall; lists the signals in use with how busy
 /// they are; and adds the chosen ones to a frequency list, from where they go to the scanner's SD card.
+/// Each sweep's signals are kept in signals.db, so they can be opened again later.
 /// </summary>
 public sealed partial class SignalFinderViewModel : ObservableObject, IDisposable
 {
@@ -113,7 +115,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _csvFile = _s.CsvFile;
         _listenSeconds = _s.ListenSeconds is >= 3 and <= 300 ? _s.ListenSeconds : 20;
         ResetDevices();
-        _preset = Presets.FirstOrDefault(p => p.StartHz == (long)Math.Round(_startMHz * 1e6) && p.StopHz == (long)Math.Round(_stopMHz * 1e6));
+        _bandPlan = BandPlan.UnitedStates;
+        var problems = LoadBandPlans();
+        if (problems.Length > 0) _status = problems;
+        _preset = MatchingPreset();
+        RefreshSavedSweeps();
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshCandidates(), Dispatcher.CurrentDispatcher);
     }
 
@@ -131,7 +137,94 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         new("sim", "Simulated", "A made-up sweep following the simulated SDS200's activity. No hardware needed."),
     ];
 
-    public IReadOnlyList<BandPreset> Presets { get; } = BandPlan.UnitedStates.Presets;
+    // ------------------------------------------------------------------ band plans
+
+    /// <summary>The built-in United States plan, then any JSON plans in the program's and the user's band plan folders.</summary>
+    public ObservableCollection<BandPlan> BandPlans { get; } = [];
+
+    /// <summary>The plan that snaps found signals to channels, names them and offers the band presets.</summary>
+    [ObservableProperty] private BandPlan _bandPlan;
+
+    private readonly Dictionary<BandPlan, string> _planFiles = [];
+
+    public ObservableCollection<BandPreset> Presets { get; } = [];
+
+    partial void OnBandPlanChanged(BandPlan value)
+    {
+        if (value is null) return;
+        Presets.Clear();
+        foreach (var p in value.Presets) Presets.Add(p);
+        Preset = MatchingPreset();
+        var key = _planFiles.GetValueOrDefault(value, "");
+        if (_s.BandPlan != key)
+        {
+            _s.BandPlan = key;
+            _app.Save();
+        }
+    }
+
+    private BandPreset? MatchingPreset() =>
+        Presets.FirstOrDefault(p => p.StartHz == (long)Math.Round(StartMHz * 1e6) && p.StopHz == (long)Math.Round(StopMHz * 1e6));
+
+    /// <summary>(Re)reads the band plan files and keeps the chosen one. Returns what couldn't be read, or "".</summary>
+    private string LoadBandPlans()
+    {
+        var wanted = _planFiles.GetValueOrDefault(BandPlan, BandPlans.Count == 0 ? _s.BandPlan : "");
+        var problems = new List<string>();
+        var plans = new List<BandPlan> { ScannerMaster.Sdr.BandPlan.UnitedStates };
+        _planFiles.Clear();
+        foreach (var folder in new[] { AppPaths.BundledBandPlanFolder, AppPaths.BandPlanFolder }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(folder)) continue;
+            foreach (var file in Directory.GetFiles(folder, "*.json").Order(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var plan = ScannerMaster.Sdr.BandPlan.Load(file);
+                    plans.Add(plan);
+                    _planFiles[plan] = Path.GetFileNameWithoutExtension(file);
+                }
+                catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+                {
+                    problems.Add(ex.Message);
+                }
+            }
+        }
+        BandPlans.Clear();
+        foreach (var p in plans) BandPlans.Add(p);
+        var chosen = plans.FirstOrDefault(p => wanted.Length > 0 && _planFiles.GetValueOrDefault(p) == wanted) ?? plans[0];
+        if (chosen == BandPlan) OnBandPlanChanged(chosen);
+        else BandPlan = chosen;
+        return problems.Count == 0 ? "" : "Band plan not loaded: " + string.Join(" ", problems);
+    }
+
+    /// <summary>Opens the band plan folder (with a copy of the United States plan to start from, the first time).</summary>
+    [RelayCommand]
+    private void EditBandPlans()
+    {
+        var folder = AppPaths.BandPlanFolder;
+        string? created = null;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            if (!Directory.EnumerateFiles(folder, "*.json").Any())
+            {
+                created = Path.Combine(folder, "My band plan.json");
+                var us = ScannerMaster.Sdr.BandPlan.UnitedStates;
+                File.WriteAllText(created, new BandPlan("My band plan", us.Segments, us.Presets, us.Channels).ToJson());
+            }
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Status = $"Can't open {folder}: {ex.Message}";
+            return;
+        }
+        var problems = LoadBandPlans();
+        Status = (created is not null
+            ? $"Wrote '{Path.GetFileName(created)}', a copy of the United States plan, to {folder}. Edit it or add your own, then come back to this tab to load them."
+            : $"Band plans are JSON files in {folder}. Changes load when you come back to this tab.") + (problems.Length > 0 ? " " + problems : "");
+    }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTool), nameof(IsHackrf), nameof(HasDevicePicker), nameof(IsCsv), nameof(SourceHelp))]
     private SpectrumSourceChoice _source;
@@ -201,6 +294,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     partial void OnPresetChanged(BandPreset? value)
     {
         if (value is null) return;
+        SpectrumView = null;
         StartMHz = value.StartHz / 1e6;
         StopMHz = value.StopHz / 1e6;
     }
@@ -222,7 +316,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     public IReadOnlyList<double> BinChoices { get; } = [2.5, 5, 6.25, 10, 12.5, 25, 50, 100, 250, 1000];
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand)), NotifyPropertyChangedFor(nameof(IsIdle))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(OpenSweepCommand), nameof(DeleteSweepCommand)),
+     NotifyPropertyChangedFor(nameof(IsIdle))]
     private bool _isRunning;
 
     public bool IsIdle => !IsRunning;
@@ -232,6 +327,37 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty] private string _status = "Choose a source and a range, then Start.";
     [ObservableProperty] private string _summary = "";
+
+    /// <summary>Shown while the sweep looks like an overloaded receiver; empty otherwise.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasOverload))] private string _overloadWarning = "";
+    public bool HasOverload => OverloadWarning.Length > 0;
+
+    /// <summary>The user's own channels, ticked on the spectrum's frequency axis.</summary>
+    [ObservableProperty] private IReadOnlyList<NamedChannel> _knownChannels = [];
+
+    /// <summary>The zoomed part of the spectrum (null for the whole sweep).</summary>
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(SweepViewCommand))] private FrequencyWindow? _spectrumView;
+
+    private bool _restartAfterStop;
+
+    /// <summary>Makes the zoomed part of the spectrum the new sweep range, restarting the sweep if one is running.</summary>
+    [RelayCommand(CanExecute = nameof(HasSpectrumView))]
+    private void SweepView()
+    {
+        if (SpectrumView is not { } v) return;
+        StartMHz = Math.Round(v.StartHz / 1e6, 4);
+        StopMHz = Math.Round(v.StopHz / 1e6, 4);
+        Preset = MatchingPreset();
+        SpectrumView = null;
+        if (IsRunning)
+        {
+            _restartAfterStop = true;
+            _cts?.Cancel();
+        }
+        else Start();
+    }
+
+    private bool HasSpectrumView() => SpectrumView is not null;
 
     // ------------------------------------------------------------------ found signals
 
@@ -261,7 +387,15 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         if (ListenScanner is null || !Scanners.Contains(ListenScanner))
             ListenScanner = Scanners.FirstOrDefault(s => s.Name == _s.ListenScanner) ?? Scanners.FirstOrDefault(s => s.IsConnected) ?? Scanners.FirstOrDefault();
         _known = _main.FrequencyLists.KnownFrequencies();
+        KnownChannels = _main.FrequencyLists.KnownChannels();
+        if (!IsRunning)
+        {
+            var problems = LoadBandPlans();
+            if (problems.Length > 0) Status = problems;
+        }
     }
+
+    private CandidateStatus StatusOf(long hz) => IsIgnored(hz) ? CandidateStatus.Ignored : IsKnown(hz) ? CandidateStatus.Known : CandidateStatus.New;
 
     private bool IsKnown(long hz)
     {
@@ -300,11 +434,26 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         RefreshTargets();
         _ignored = [.. _s.IgnoredHz];
 
-        var finder = new SignalFinder(sweep, new FinderSettings((float)ThresholdDb)) { IsKnown = IsKnown, IsIgnored = IsIgnored };
+        // Keep what was edited in a sweep being looked at, then start a new one in the store.
+        SaveRows(null);
+        Reviewing = null;
+        _sweepId = null;
+        try
+        {
+            _sweepId = Store?.BeginSweep(DateTime.Now, source.Name, sweep, BandPlan.Name);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            AppLog.Warn($"Signal finder: can't save the sweep: {ex.Message}");
+        }
+        _saveTick = 0;
+
+        var finder = new SignalFinder(sweep, new FinderSettings((float)ThresholdDb), BandPlan) { IsKnown = IsKnown, IsIgnored = IsIgnored };
         Finder = finder;
         (_rateAt, _rateHz, _mhzPerSecond) = (default, 0, 0);
         _all.Clear();
         Candidates.Clear();
+        OverloadWarning = "";
         IsRunning = true;
         Status = $"Sweeping {sweep.StartHz / 1e6:0.###}-{sweep.StopHz / 1e6:0.###} MHz with {source.Name}…";
         _cts = new CancellationTokenSource();
@@ -330,7 +479,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                 IsRunning = false;
                 _refresh.Stop();
                 RefreshCandidates();
+                FinishSweep();
                 Status = failure ?? (ct.IsCancellationRequested ? "Stopped." : "The sweep ended.");
+                if (_restartAfterStop)
+                {
+                    _restartAfterStop = false;
+                    Start();
+                }
             });
         }, CancellationToken.None);
     }
@@ -399,7 +554,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     private void RefreshCandidates()
     {
-        if (Finder is not { } f) return;
+        if (Finder is not { } f)
+        {
+            // A saved sweep: only the Known/New/Ignored marks can change.
+            foreach (var r in _all) r.Info = r.Info with { Status = StatusOf(r.ChannelHz) };
+            ApplyFilter();
+            return;
+        }
         var snapshot = f.Snapshot();
         var byHz = _all.ToDictionary(r => r.ChannelHz);
         var fresh = new List<CandidateRow>(snapshot.Count);
@@ -421,6 +582,162 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         var rate = !IsRunning ? "" : _mhzPerSecond >= 1000 ? $" · {_mhzPerSecond / 1000:0.0} GHz/s" : $" · {_mhzPerSecond:0} MHz/s";
         Summary = $"{snapshot.Count} signals ({snapshot.Count(c => c.Status == CandidateStatus.New)} new, {snapshot.Count(c => c.IsOn)} on now) · " +
                   $"{f.RowsProcessed:N0} rows over {span:0.###} MHz{rate}";
+        if (IsRunning)
+        {
+            OverloadWarning = f.Overload?.Message ?? "";
+            if (++_saveTick % 10 == 0) SaveRows(null);
+        }
+    }
+
+    // ------------------------------------------------------------------ saved sweeps (signals.db)
+
+    private SignalStore? _store;
+    private bool _storeFailed;
+    private long? _sweepId;   // the sweep the rows in the grid belong to
+    private int _saveTick;
+
+    private SignalStore? Store
+    {
+        get
+        {
+            if (_store is not null || _storeFailed) return _store;
+            try
+            {
+                _store = new SignalStore(AppPaths.SignalsFile);
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            {
+                _storeFailed = true;
+                AppLog.Warn($"Signal finder: can't open {AppPaths.SignalsFile}: {ex.Message}");
+            }
+            return _store;
+        }
+    }
+
+    /// <summary>Sweeps kept in signals.db, newest first.</summary>
+    public ObservableCollection<SavedSweep> SavedSweeps { get; } = [];
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(OpenSweepCommand), nameof(DeleteSweepCommand))] private SavedSweep? _savedSweep;
+
+    /// <summary>The saved sweep shown in the grid (not a live one), or null.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReviewing))] private SavedSweep? _reviewing;
+    public bool IsReviewing => Reviewing is not null;
+
+    private void RefreshSavedSweeps()
+    {
+        var chosen = SavedSweep?.Id;
+        IReadOnlyList<SavedSweep> sweeps;
+        try
+        {
+            sweeps = Store?.ListSweeps() ?? [];
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            AppLog.Warn($"Signal finder: can't list saved sweeps: {ex.Message}");
+            return;
+        }
+        SavedSweeps.Clear();
+        foreach (var sw in sweeps) SavedSweeps.Add(sw);
+        SavedSweep = SavedSweeps.FirstOrDefault(x => x.Id == chosen) ?? SavedSweeps.FirstOrDefault();
+    }
+
+    /// <summary>Writes the grid's signals (with names, tones and what a scanner heard) to the sweep they belong to.</summary>
+    private void SaveRows(DateTime? ended)
+    {
+        if (_sweepId is not { } id || Store is not { } store) return;
+        try
+        {
+            store.SaveSignals(id, _all.Select(r => new SavedSignal(r.Info, r.Name, r.Tone, r.Heard, r.Digital, r.ClipPath)).ToList(), ended);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            AppLog.Warn($"Signal finder: can't save signals: {ex.Message}");
+        }
+    }
+
+    /// <summary>At the end of a sweep: saves it, or drops it from the store if it found nothing.</summary>
+    private void FinishSweep()
+    {
+        if (_sweepId is not { } id) return;
+        if (_all.Count == 0)
+        {
+            try { Store?.DeleteSweep(id); }
+            catch (Microsoft.Data.Sqlite.SqliteException ex) { AppLog.Warn($"Signal finder: {ex.Message}"); }
+            _sweepId = null;
+        }
+        else SaveRows(DateTime.Now);
+        RefreshSavedSweeps();
+    }
+
+    private bool CanOpenSweep() => SavedSweep is not null && !IsRunning;
+
+    /// <summary>Shows a saved sweep's signals in the grid, to review, add to a list, export or listen to again.</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenSweep))]
+    private void OpenSweep()
+    {
+        if (SavedSweep is not { } sweep || Store is not { } store) return;
+        SaveRows(null);
+        IReadOnlyList<SavedSignal> saved;
+        try
+        {
+            saved = store.LoadSignals(sweep.Id);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Status = $"Can't open that sweep: {ex.Message}";
+            return;
+        }
+        RefreshTargets();
+        _ignored = [.. _s.IgnoredHz];
+        Finder = null;
+        OverloadWarning = "";
+        SpectrumView = null;
+        _all.Clear();
+        Candidates.Clear();
+        foreach (var x in saved)
+        {
+            _all.Add(new CandidateRow(x.Info with { Status = StatusOf(x.Info.ChannelHz) })
+            {
+                Name = x.Name, Tone = x.Tone, Heard = x.Heard, Digital = x.Digital, Listened = x.ClipPath is not null, ClipPath = x.ClipPath,
+            });
+        }
+        ApplyFilter();
+        _sweepId = sweep.Id;
+        Reviewing = sweep;
+        var length = (sweep.Ended ?? sweep.Started) - sweep.Started;
+        Summary = $"Saved sweep: {saved.Count} signals ({_all.Count(r => r.Info.Status == CandidateStatus.New)} new) over " +
+                  $"{sweep.StartHz / 1e6:0.###}-{sweep.StopHz / 1e6:0.###} MHz, {sweep.Started:yyyy-MM-dd HH:mm}" +
+                  (length > TimeSpan.Zero ? $" for {(length.TotalHours >= 1 ? length.ToString(@"h\:mm\:ss") : length.ToString(@"m\:ss"))}" : "") + $", {sweep.BandPlan} band plan";
+        Status = $"Showing the sweep of {sweep.Started:yyyy-MM-dd HH:mm}. Names and tones you change are kept with it. Start sweeps again from scratch.";
+    }
+
+    private bool CanDeleteSweep() => SavedSweep is not null && !IsRunning;
+
+    [RelayCommand(CanExecute = nameof(CanDeleteSweep))]
+    private void DeleteSweep()
+    {
+        if (SavedSweep is not { } sweep || Store is not { } store) return;
+        if (MessageBox.Show($"Delete the saved sweep of {sweep.Started:yyyy-MM-dd HH:mm} ({sweep.Signals} signals)? This can't be undone.",
+                "Signal finder", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        try
+        {
+            store.DeleteSweep(sweep.Id);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Status = $"Can't delete that sweep: {ex.Message}";
+            return;
+        }
+        if (_sweepId == sweep.Id)
+        {
+            _sweepId = null;
+            Reviewing = null;
+            _all.Clear();
+            Candidates.Clear();
+            Summary = "";
+        }
+        RefreshSavedSweeps();
+        Status = $"Deleted the sweep of {sweep.Started:yyyy-MM-dd HH:mm}.";
     }
 
     private DateTime _rateAt;
@@ -502,10 +819,24 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     [RelayCommand]
     private void Clear()
     {
-        Finder?.ClearCandidates();
+        if (Finder is null)
+        {
+            // Closing a saved sweep: it stays in the store.
+            SaveRows(null);
+            _sweepId = null;
+            Reviewing = null;
+            _all.Clear();
+            Candidates.Clear();
+            Summary = "";
+            Status = "Closed the saved sweep (it's still under Saved sweeps).";
+            return;
+        }
+        // A finished sweep was saved when it ended; clearing it here leaves the saved copy alone.
+        if (!IsRunning) _sweepId = null;
+        Finder.ClearCandidates();
         _all.Clear();
         Candidates.Clear();
-        Status = "Found signals cleared; the sweep carries on.";
+        Status = IsRunning ? "Found signals cleared; the sweep carries on." : "Found signals cleared (the sweep is still under Saved sweeps).";
     }
 
     [RelayCommand]
@@ -686,6 +1017,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     public void Dispose()
     {
+        SaveRows(IsRunning ? DateTime.Now : null);
+        _store?.Dispose();
         foreach (var s in _watched) s.CallLogged -= OnCallLogged;
         _listenCts?.Cancel();
         _refresh.Stop();

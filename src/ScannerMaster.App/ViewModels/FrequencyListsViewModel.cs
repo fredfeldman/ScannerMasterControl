@@ -152,6 +152,15 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         return all;
     }
 
+    /// <summary>The conventional channels in every list, with their names, by frequency (one per frequency).</summary>
+    public IReadOnlyList<ScannerMaster.Sdr.NamedChannel> KnownChannels() =>
+        Lists.SelectMany(l => l == SelectedList ? Entries.AsEnumerable() : l.List.Entries)
+            .Where(e => e.Kind == EntryKind.Conventional && e.FrequencyHz is not null)
+            .GroupBy(e => e.FrequencyHz!.Value)
+            .Select(g => new ScannerMaster.Sdr.NamedChannel(g.Key, g.First().Name))
+            .OrderBy(c => c.Hz)
+            .ToList();
+
     private string UniquePath(string name)
     {
         var safe = string.Concat(name.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();

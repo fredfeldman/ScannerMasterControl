@@ -74,6 +74,9 @@ public sealed class SignalFinderSettings
     public string BladeRfSerial { get; set; } = "";
     public List<long> IgnoredHz { get; set; } = [];
 
+    /// <summary>The band plan file name (without .json), or empty for the built-in United States plan.</summary>
+    public string BandPlan { get; set; } = "";
+
     /// <summary>The scanner last used for Listen on scanner (by name).</summary>
     public string ListenScanner { get; set; } = "";
     public int ListenSeconds { get; set; } = 20;

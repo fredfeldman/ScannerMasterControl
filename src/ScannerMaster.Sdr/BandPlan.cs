@@ -14,16 +14,40 @@ public sealed record BandPreset(string Name, long StartHz, long StopHz)
     public override string ToString() => Name;
 }
 
-/// <summary>
-/// The United States band plan used to snap found signals to real channels and to suggest a name.
-/// Ranges and channel tables follow the FCC allocations (marine VHF, NOAA weather, FRS/GMRS, MURS,
-/// AAR railroad channels, the aviation band) and the usual public-safety rasters.
-/// </summary>
-public sealed class BandPlan
-{
-    public static BandPlan UnitedStates { get; } = new();
+/// <summary>A frequency with a well-known name ("Marine 16", "GMRS 20").</summary>
+public sealed record NamedChannel(long Hz, string Name);
 
-    public IReadOnlyList<BandSegment> Segments { get; } =
+/// <summary>
+/// A band plan: segments (to snap found signals to real channels and guess the service), sweep presets for
+/// the UI, and channels with well-known names. <see cref="UnitedStates"/> is built in (FCC allocations:
+/// marine VHF, NOAA weather, FRS/GMRS, MURS, AAR railroad channels, the aviation band, and the usual
+/// public-safety rasters). Others are JSON files (<see cref="Load"/>, <see cref="ToJson"/>), so other
+/// regions can be added without a new build.
+/// </summary>
+public sealed partial class BandPlan
+{
+    private static readonly Lazy<BandPlan> Us = new(() => new BandPlan("United States", UsSegments, UsPresets, BuildNamed()));
+
+    public static BandPlan UnitedStates => Us.Value;
+
+    public BandPlan(string name, IEnumerable<BandSegment> segments, IEnumerable<BandPreset> presets, IEnumerable<NamedChannel> channels)
+    {
+        Name = name;
+        Segments = [.. segments];
+        Presets = [.. presets];
+        Channels = [.. channels.OrderBy(c => c.Hz)];
+        _channelHz = [.. Channels.Select(c => c.Hz)];
+    }
+
+    public string Name { get; }
+    public IReadOnlyList<BandSegment> Segments { get; }
+    public IReadOnlyList<BandPreset> Presets { get; }
+    public IReadOnlyList<NamedChannel> Channels { get; }
+    private readonly long[] _channelHz;
+
+    public override string ToString() => Name;
+
+    private static readonly BandSegment[] UsSegments =
     [
         new("CB", 26_965_000, 27_405_000, 10_000, "AM", "CB", 26_965_000),
         new("VHF low", 30_000_000, 49_990_000, 5_000, "NFM", "VHF low band"),
@@ -46,7 +70,7 @@ public sealed class BandPlan
         new("33 cm amateur", 902_000_000, 928_000_000, 12_500, "FM", "Amateur 33 cm"),
     ];
 
-    public IReadOnlyList<BandPreset> Presets { get; } =
+    private static readonly BandPreset[] UsPresets =
     [
         new("VHF high 136-174 MHz", 136_000_000, 174_000_000),
         new("UHF 400-512 MHz", 400_000_000, 512_000_000),
@@ -84,11 +108,9 @@ public sealed class BandPlan
     public string SuggestName(long hz) =>
         ChannelName(hz) ?? $"{SegmentFor(hz)?.Name ?? "Signal"} {hz / 1e6:0.0000}";
 
-    private static readonly (long Hz, string Name)[] Named = BuildNamed();
-
-    private static (long, string)[] BuildNamed()
+    private static List<NamedChannel> BuildNamed()
     {
-        var list = new List<(long, string)>();
+        var list = new List<NamedChannel>();
         // Marine VHF (US), ship/simplex side.
         (string Ch, double Mhz)[] marine =
         [
@@ -98,36 +120,38 @@ public sealed class BandPlan
             ("24", 161.800), ("25", 161.850), ("26", 161.900), ("27", 161.950), ("28", 162.000), ("84", 161.825), ("85", 161.875),
             ("86", 161.925), ("87", 161.975), ("88", 162.025),
         ];
-        list.AddRange(marine.Select(m => ((long)Math.Round(m.Mhz * 1e6), $"Marine {m.Ch}")));
+        list.AddRange(marine.Select(m => new NamedChannel((long)Math.Round(m.Mhz * 1e6), $"Marine {m.Ch}")));
         // NOAA weather radio.
         double[] wx = [162.550, 162.400, 162.475, 162.425, 162.450, 162.500, 162.525];
-        list.AddRange(wx.Select((f, i) => ((long)Math.Round(f * 1e6), $"NOAA WX{i + 1}")));
+        list.AddRange(wx.Select((f, i) => new NamedChannel((long)Math.Round(f * 1e6), $"NOAA WX{i + 1}")));
         // MURS.
         double[] murs = [151.820, 151.880, 151.940, 154.570, 154.600];
-        list.AddRange(murs.Select((f, i) => ((long)Math.Round(f * 1e6), $"MURS {i + 1}")));
+        list.AddRange(murs.Select((f, i) => new NamedChannel((long)Math.Round(f * 1e6), $"MURS {i + 1}")));
         // FRS/GMRS 1-22 and the GMRS repeater inputs.
-        for (var i = 0; i < 7; i++) list.Add((462_562_500 + i * 25_000L, $"FRS/GMRS {i + 1}"));
-        for (var i = 0; i < 7; i++) list.Add((467_562_500 + i * 25_000L, $"FRS {i + 8}"));
-        for (var i = 0; i < 8; i++) list.Add((462_550_000 + i * 25_000L, $"FRS/GMRS {i + 15}"));
-        for (var i = 0; i < 8; i++) list.Add((467_550_000 + i * 25_000L, $"GMRS {i + 15}R input"));
+        for (var i = 0; i < 7; i++) list.Add(new NamedChannel(462_562_500 + i * 25_000L, $"FRS/GMRS {i + 1}"));
+        for (var i = 0; i < 7; i++) list.Add(new NamedChannel(467_562_500 + i * 25_000L, $"FRS {i + 8}"));
+        for (var i = 0; i < 8; i++) list.Add(new NamedChannel(462_550_000 + i * 25_000L, $"FRS/GMRS {i + 15}"));
+        for (var i = 0; i < 8; i++) list.Add(new NamedChannel(467_550_000 + i * 25_000L, $"GMRS {i + 15}R input"));
         // AAR railroad channels 07-97: 160.110 MHz + 15 kHz × n.
-        for (var n = 7; n <= 97; n++) list.Add((160_110_000 + n * 15_000L, $"AAR {n:00}"));
-        return [.. list.OrderBy(x => x.Item1)];
+        for (var n = 7; n <= 97; n++) list.Add(new NamedChannel(160_110_000 + n * 15_000L, $"AAR {n:00}"));
+        return list;
     }
 
-    private static string? NamedChannel(long hz, out long channelHz)
+    private string? NamedChannel(long hz, out long channelHz)
     {
         channelHz = 0;
         string? best = null;
         var bestError = long.MaxValue;
-        foreach (var (f, name) in Named)
+        var i = Array.BinarySearch(_channelHz, hz - 3_000);
+        if (i < 0) i = ~i;
+        for (; i < _channelHz.Length && _channelHz[i] <= hz + 3_000; i++)
         {
-            var error = Math.Abs(f - hz);
-            if (error <= 3_000 && error < bestError)
+            var error = Math.Abs(_channelHz[i] - hz);
+            if (error < bestError)
             {
-                best = name;
+                best = Channels[i].Name;
                 bestError = error;
-                channelHz = f;
+                channelHz = _channelHz[i];
             }
         }
         return best;

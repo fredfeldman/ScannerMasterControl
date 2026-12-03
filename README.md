@@ -80,12 +80,27 @@ The **Signal finder** tab sweeps a band with a software-defined radio and lists 
 3. Press **Start**. The summary line under the list shows the sweep rate. The top pane shows the latest sweep (blue), the average (green) and the max hold (orange), with a waterfall below. Marks along the top are the found signals: green new, blue already in one of your lists, grey ignored. Click one to select it.
 4. **Found signals** lists each signal on its channel, with a suggested name, band, mode, bandwidth, peak, SNR, hits, how busy it is and time on air. Hints say if it looks like broadcast, a control channel or carrier, or voice traffic. Let it run for a while: busy channels show up quickly, quiet ones need minutes.
 
+**On the spectrum:** turn the mouse wheel, double-click, or drag across a range to zoom in, and right-click to see the whole sweep again. **Sweep this range** makes the zoomed part the new range. Ticks along the frequency axis are the channels already in your frequency lists. If an orange bar warns of overload, lower the gain (and turn the HackRF amp off): an overloaded receiver shows signals that aren't really there.
+
+**Band plans** decide how found signals are snapped to channels and named, and which bands are offered. The United States plan is built in. To add your own, press **Edit…** beside **Band plan**: it opens the band plan folder, and the first time it puts `My band plan.json` there, a copy of the United States plan to change. Frequencies are in MHz and channel spacing in kHz:
+
+```json
+{
+  "name": "My band plan",
+  "segments": [ { "name": "Marine VHF", "lowMHz": 156.0, "highMHz": 157.45, "rasterKHz": 25, "offsetMHz": 156.0, "modulation": "FM", "service": "Marine" } ],
+  "presets":  [ { "name": "Marine and weather 156-163 MHz", "startMHz": 156, "stopMHz": 163 } ],
+  "channels": [ { "mhz": 156.8, "name": "Marine 16" } ]
+}
+```
+
+Where segments overlap, the narrowest one wins. Plans are also read from a `bandplans` folder next to the exe.
+
 | Task | How |
 |---|---|
 | Put signals on the scanner | Select them (edit the name if you like), choose a list in **Add to**, press **Add to list**. Then, on **Frequency lists**, use **Write to SD card**. |
 | Hide birdies and broadcast | Select them and press **Ignore**. They stay ignored in later sweeps; untick **Hide ignored** to see them. |
 | Only see what you don't have | Tick **New only** |
-| Save the results | **Export CSV…** |
+| Save the results | **Export CSV…**. Every sweep that finds something is also kept: choose it under **Saved sweeps** and press **Open** |
 | Program another radio | On **Frequency lists**, **Export…** and choose **CHIRP CSV**. Open the file in CHIRP and copy the channels into your radio. Tones go in as TSQL (CTCSS) or DTCS (DCS). |
 | Find out what a signal is | Connect a scanner, select the signal, choose the scanner under **Identify with** and press **Listen on scanner** (see below) |
 
@@ -151,6 +166,8 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 | Settings | `%AppData%\ScannerMasterControl\settings.json` | `data\settings.json` |
 | Call log | `%LocalAppData%\ScannerMasterControl\calls.db` | `data\calls.db` |
 | APRS packets | `%LocalAppData%\ScannerMasterControl\aprs.db` | `data\aprs.db` |
+| Saved sweeps (Signal finder) | `%LocalAppData%\ScannerMasterControl\signals.db` | `data\signals.db` |
+| Band plans (Signal finder) | `%LocalAppData%\ScannerMasterControl\bandplans\` | `data\bandplans\` |
 | Logs | `%LocalAppData%\ScannerMasterControl\logs\` | `data\logs\` |
 | Recordings | `Music\ScannerMasterControl\` | `data\recordings\` |
 
@@ -217,7 +234,7 @@ For every type, calls are logged and recorded, and APRS can be decoded, from lin
 The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network. The following are **not yet confirmed on hardware**:
 - SDS200 network audio. The scanner tested refused RTSP after its first connection; the client is tested against a simulated server.
 - Line-in recording on real scanner audio.
-- The Signal finder with real SDR hardware (HackRF, bladeRF, RTL-SDR, SoapySDR). It is tested with simulated sweeps, the tools' CSV format, synthetic HackRF sweep data, and a simulated bladeRF timeline.
+- The Signal finder with real SDR hardware (HackRF, bladeRF, RTL-SDR, SoapySDR). It is tested with simulated sweeps, the tools' CSV format, synthetic HackRF sweep data, and a simulated bladeRF timeline. The overload warning's clipping level comes from the app's own FFT scaling and still needs checking with real radios.
 - **Listen on scanner** on a real scanner: the SDS's QSH frequency format and how it reports a detected tone come from Uniden's documentation for the BCDx36HP and older models, and the other radios' tune commands from their published command sets and hamlib.
 - APRS decoding on real scanner audio. The decoder is tested with generated signals, including noise, de-emphasis and 8 kHz audio.
 - An SDS100, and every non-SDS scanner type (see [Supported scanners](#supported-scanners)).
