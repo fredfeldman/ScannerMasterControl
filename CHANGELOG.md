@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.17.0 (2026-12-03)
 
 ### Signal finder: compare sweeps
 - **Compare with** offers the saved sweeps that cover some of the same range. **Compare** marks each signal against the chosen one in a new **Change** column: **New**; **Gone** (shown as a greyed row, so it can still be added to a list or listened to); or what changed: busier or quieter, stronger or weaker, or a different tone. Unchanged signals are left blank.
