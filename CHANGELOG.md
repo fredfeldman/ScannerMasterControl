@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.0 (2026-12-03)
 
 ### Signal finder: when each signal is on the air
 - Each found signal now records when it was on the air. Sightings a few seconds apart count as one time on, so a call is one entry, not one per sweep pass.
