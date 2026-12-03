@@ -2,7 +2,7 @@
 
 # Scanner Master Control
 
-A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** scanners from your PC, including several scanners at once. It also works with other Uniden models, with Icom, AOR and Whistler receivers, and with Kenwood and Yaesu radios used as receivers (see [Supported scanners](#supported-scanners)).
+A Windows app to control, monitor, log and record **Uniden SDS100, SDS150 and SDS200** scanners from your PC, including several scanners at once. It also works with other Uniden models (including the HomePatrol-1), with Icom, AOR, Whistler, GRE/RadioShack and Alinco receivers, with Kenwood and Yaesu radios used as receivers, and with any radio or SDR program reachable through hamlib's rigctl protocol (see [Supported scanners](#supported-scanners)).
 
 ![Overview with two scanners side by side](docs/app-phase4-overview.jpg)
 
@@ -41,7 +41,7 @@ A Windows app to control, monitor, log and record **Uniden SDS100 and SDS200** s
 
 **Overview** shows every scanner at a glance and all calls combined. **Add scanner** creates another tab, and the × on a tab removes that scanner. Its logged calls are kept.
 
-**Simulated scanners:** on the Overview tab, pick a model beside **Add simulator** and press it to add a made-up scanner that needs no hardware. Every supported family has one (SDS100, SDS200, BCD436HP, BCD536HP, BCD996P2, BCD325P2, BC125AT, IC-R8600, IC-R30, AR-DV1, TRX-1, TRX-2, TS-590SG, TH-D74, FT-991A, FT-817, VR-5000), and each speaks its own model's protocol. Press **Connect** on its tab. Its systems, calls, unit IDs and audio (including APRS packets) are invented, so you can try the display, call log, lists, recording and the APRS decoder. Simulated calls are logged like real ones; remove the tab when you're done.
+**Simulated scanners:** on the Overview tab, pick a model beside **Add simulator** and press it to add a made-up scanner that needs no hardware. Every supported family has one (SDS100, SDS200, BCD436HP, BCD536HP, BCD996P2, BCD325P2, BC125AT, SDS150, HomePatrol-1, IC-R8600, IC-R30, AR-DV1, TRX-1, TRX-2, PSR-500, PSR-600, TS-590SG, TH-D74, FT-991A, FT-817, VR-5000, DJ-X100, DX-R8, rigctld, gqrx, SDR++), and each speaks its own model's protocol. Press **Connect** on its tab. Its systems, calls, unit IDs and audio (including APRS packets) are invented, so you can try the display, call log, lists, recording and the APRS decoder. Simulated calls are logged like real ones; remove the tab when you're done.
 
 ### Frequency lists
 
@@ -119,24 +119,28 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 
 ## Supported scanners
 
-Choose the **scanner type** at the left of a tab's connection bar, then the COM port (and, except for Uniden SDS, the baud rate).
+Choose the **scanner type** at the left of a tab's connection bar, then the COM port (and, except for Uniden SDS, the baud rate). For **Hamlib rigctld / SDR**, enter the server's address instead.
 
 | Scanner type | Models | What works |
 |---|---|---|
 | Uniden SDS / HomePatrol | SDS100, SDS150, SDS200, BCD436HP, BCD536HP | Everything: display, keys, volume and squelch, favorites browser, network control and audio (SDS200) |
+| Uniden HomePatrol-1 | HomePatrol-1 (firmware 2.02 or later with the Extreme upgrade) | System, department, channel, frequency or talkgroup, unit ID, signal, volume and squelch (0-15). Keys: **H** holds the channel, **<**/**>** step channels, **L** avoids, **S** goes back to scanning. |
 | Uniden (older models) | BCD996P2/XT, BCD396XT, BCD325P2, BC125AT, UBC125XLT, UBC126AT, BC75XLT and similar | Display (system, group, channel, frequency or talkgroup, signal), keys, volume and squelch, call log, recording |
 | Icom (CI-V) | IC-R8600, IC-R30, IC-R9500, IC-R75, IC-R20 and others | Frequency, mode, S-meter, squelch state, volume (AF gain) and squelch, **S** starts and **H** stops a scan. The receiver's CI-V address is found automatically; set the baud rate to match its CI-V setting. |
 | AOR | AR-DV1, AR5001D, AR5700D, AR8200, AR8600 | Frequency, mode (including digital modes on the AR-DV1), memory channel names, signal and squelch state. Volume and squelch on the AR-DV1 and AR5001D/AR5700D. The receiver's front panel is locked while connected and released on disconnect. AR8200/AR8600: 9600 baud (the app uses the 8N2 line setting they need). |
-| Whistler | TRX-1, TRX-2, WS1080, WS1088, WS1095, WS1098 (WS1040/WS1065 partly) | Scan list, object, talkgroup and radio ID from the screen, frequency, signal, keys. The protocol has no volume or squelch commands. |
+| Whistler | TRX-1, TRX-2, WS1080, WS1088, WS1095, WS1098, RadioShack Pro-18 and Pro-668 | Scan list, object, talkgroup and radio ID from the screen, frequency, signal, keys. The protocol has no volume or squelch commands. |
+| GRE / RadioShack PSR | GRE PSR-500 and PSR-600, RadioShack Pro-106, Pro-197, Pro-651, Pro-652, Whistler WS1040 and WS1065 | The scanner's 4-line screen (system, group, channel, frequency or talkgroup), frequency, signal, keys (scan, pause, function, lockout, enter, program, digits). Handheld or mobile is told apart automatically. No volume or squelch commands. |
 | Kenwood | TS-480, TS-590S/SG, TS-890S, TS-990S, TS-2000 (CAT); TH-D74, TH-D75 (TH-D72, TH-F6A partly) | Frequency, mode, S-meter, squelch open (BUSY), volume (AF gain) and squelch. On the TS models the **<** and **>** knob keys step the VFO. Set the baud rate to the radio's COM/USB setting (9600 on the handhelds). |
 | Yaesu (CAT) | FT-991/991A, FT-710, FT-891, FT-450D, FTDX10, FTDX101D/MP, FTDX3000 and others | Frequency, mode (including C4FM), S-meter, squelch open (BUSY where the radio has it, otherwise from the S-meter), volume (AF gain) and squelch; **<** and **>** step the VFO. Set the baud rate to the radio's CAT RATE menu. |
 | Yaesu (5-byte CAT) | FT-817/818, FT-857, FT-897, VR-5000 | FT-817/857/897: frequency, mode, S-meter and squelch state (no volume or squelch commands; the three models are reported as one). VR-5000: signal and squelch state only, because its CAT has no frequency read. |
+| Alinco | DJ-X100, DX-R8 | Frequency (and mode on the DX-R8) only: Alinco's commands have no signal or squelch read, so calls aren't detected or logged. Volume and squelch can be set on a DJ-X100 with firmware 1.00. DJ-X100: 115200 baud. The DJ-X11's commands aren't published. |
+| Hamlib rigctld / SDR (network) | Any radio hamlib supports, through `rigctld` (port 4532); gqrx (port 7356); SDR++'s rigctl server (port 4532) | rigctld: frequency, mode, signal, squelch open (DCD) where the radio has it, volume and squelch. gqrx: frequency, mode, signal in dBFS, squelch open when the signal is above gqrx's squelch level, volume and squelch. SDR++: frequency and mode only, so calls aren't detected. Enter `host:port` as the server, e.g. `127.0.0.1:4532`. |
 
 The Kenwood and Yaesu drivers only read the radio and change receive settings: they send nothing that transmits, and DTR is held off on their port. Still leave the radio's "PC keying"/"PTT via DTR/RTS" options off.
 
 For every type, calls are logged and recorded, and APRS can be decoded, from line-in audio. The favorites browser and **Copy to My lists** need a Uniden SDS or HomePatrol.
 
-**Not yet tested on hardware:** every type except the SDS200. The drivers follow the makers' published command lists (and hamlib for AOR, Kenwood and Yaesu), and each one is tested against a simulator of that protocol.
+**Not yet tested on hardware:** every type except the SDS200. The drivers follow the makers' published command lists (and hamlib for AOR, Kenwood and Yaesu; the PSR-500 manual for GRE; HPe-rc for the HomePatrol-1), and each one is tested against a simulator of that protocol.
 
 ## Troubleshooting
 
@@ -148,7 +152,8 @@ For every type, calls are logged and recorded, and APRS can be decoded, from lin
 | Stuck on "Connecting…" / "not accepting data" / "did not open within 5 s" | The scanner's USB connection has hung. Unplug and reconnect the USB cable, or restart the scanner. |
 | Phone can't open the web remote | Allow ScannerMasterControl in Windows Firewall for Private networks. The phone must be on the same Wi-Fi/LAN. Try the other addresses listed under the QR code. |
 | "refused the RTSP connection" | Another client may be streaming, or the scanner's audio server is stuck. Close other clients, or unplug the scanner's power for a few seconds. |
-| Icom, AOR, Kenwood, Yaesu, older Uniden or Whistler: "no reply" | Check the scanner type and baud rate. Icom: the CI-V baud rate is in the receiver's settings, and CI-V Transceive can stay on. Whistler: the scanner must not be in a menu. Yaesu FT-817/857/897: CAT rate is a menu setting (4800, 9600 or 38400). |
+| Icom, AOR, Kenwood, Yaesu, older Uniden or Whistler: "no reply" | Check the scanner type and baud rate. Icom: the CI-V baud rate is in the receiver's settings, and CI-V Transceive can stay on. Whistler: the scanner must not be in a menu. Yaesu FT-817/857/897: CAT rate is a menu setting (4800, 9600 or 38400). HomePatrol-1: choose **Serial Port** on the scanner's USB prompt; it needs the Extreme upgrade. |
+| rigctld / gqrx / SDR++: "no answer" or "actively refused" | Start the server first: `rigctld -m <model> -r COM5` for a radio, **Tools › Remote control** in gqrx (it only allows 127.0.0.1 unless you add your PC under its settings), or the **Rigctl Server** module in SDR++ (press Start). Check the port, and allow it in the firewall if the server is on another PC. |
 | Something went wrong | The app keeps running and saves a `crash-*.log` in the logs folder. Daily `app-*.log` files record connections and errors (14 days are kept). |
 
 ## smc-probe (diagnostics)
@@ -164,7 +169,7 @@ For every type, calls are logged and recorded, and APRS can be decoded, from lin
 | `smc-probe soak --port COM6` | Long-running connection test with a call log; try unplugging USB |
 | `smc-probe audio --host <ip>` | Record 10 s of the SDS200 network audio to a WAV |
 | `smc-probe send --port COM6 MDL "GLT,FL" --listen 5` | Send commands and print replies |
-| `smc-probe simulate --model SDS100` | A simulated SDS100, SDS200 (the default), BCD436HP or BCD536HP on `udp://127.0.0.1:50536`, for testing over the network path |
+| `smc-probe simulate --model SDS100` | A simulated SDS100, SDS150, SDS200 (the default), BCD436HP or BCD536HP on `udp://127.0.0.1:50536`, for testing over the network path |
 
 `--host <ip>` works in place of `--port` for the SDS200 over the network. The `captures\` output includes GPS position and your list names, so keep it private.
 

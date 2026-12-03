@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### More scanners
+- **Uniden SDS150:** it was already supported under the Uniden SDS type (same protocol as the SDS100/200); it now has its own simulator and is named in the docs.
+- **Uniden HomePatrol-1** (new type): system, department, channel, frequency or talkgroup, unit ID, signal, volume and squelch, plus hold, step, avoid and scan keys. Needs firmware 2.02 or later with the Extreme upgrade.
+- **GRE / RadioShack PSR** (new type): PSR-500, PSR-600, Pro-106, Pro-197, Pro-651, Pro-652, Whistler WS1040/WS1065. Reads the 4-line screen and sends keys with the PSR key codes; handheld or mobile is detected automatically. The Whistler type no longer claims the WS1040/WS1065, and now names the Pro-18 and Pro-668.
+- **Alinco** (new type): DJ-X100 and DX-R8 frequency (and mode on the DX-R8). Alinco's commands have no signal or squelch read, so calls aren't detected.
+- **Hamlib rigctld / SDR (network)** (new type): connects over TCP to hamlib's `rigctld` (any radio hamlib supports), gqrx, or SDR++'s rigctl server. The tab shows a **Server** field (`host:port`) instead of a COM port. rigctld and gqrx give frequency, mode, signal, squelch state, volume and squelch; SDR++ gives frequency and mode.
+- Simulators for the SDS150, HomePatrol-1, PSR-500, PSR-600, DJ-X100, DX-R8, rigctld, gqrx and SDR++.
+- None of the new types has been tested on hardware or against the real servers yet.
+
 ## 1.6.0 (2026-12-03)
 
 ### Kenwood and Yaesu

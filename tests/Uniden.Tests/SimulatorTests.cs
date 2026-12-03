@@ -20,6 +20,7 @@ public class SimulatorTests
     [Theory]
     [InlineData("SDS100")]
     [InlineData("SDS200")]
+    [InlineData("SDS150")]
     public void Answers_like_the_scanner(string model)
     {
         var sim = new SimulatedScanner(model, () => TimeSpan.FromSeconds(1));
@@ -38,6 +39,7 @@ public class SimulatorTests
     [Theory]
     [InlineData("SDS100", "Sim Handheld")]
     [InlineData("SDS200", "Sim Base Station")]
+    [InlineData("SDS150", "Sim Base Station")]
     [InlineData("BCD436HP", "Sim Handheld")]
     [InlineData("BCD536HP", "Sim Base Station")]
     public async Task App_session_connects_streams_status_and_reads_lists(string model, string listName)

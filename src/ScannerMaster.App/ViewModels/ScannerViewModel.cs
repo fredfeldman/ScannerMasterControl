@@ -59,6 +59,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _baudRate = settings.BaudRate ?? _selectedFamily.DefaultBaud;
         _useNetwork = settings.UseNetwork && _selectedFamily.Network;
         _host = settings.Host;
+        _server = settings.Server ?? "";
         _pushIntervalMs = settings.PushIntervalMs;
         _recordCalls = settings.RecordCalls;
         _listenAudio = settings.MonitorAudio;
@@ -109,7 +110,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private SerialPortInfo? _selectedPort;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(UseUsb))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(UseUsb), nameof(ShowPorts))]
     private bool _useNetwork;
 
     public bool UseUsb
@@ -121,7 +122,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     /// <summary>Which remote-control protocol the scanner speaks.</summary>
     public IReadOnlyList<ScannerFamily.Info> Families => ScannerFamily.All;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSdsFamily), nameof(ShowBaud))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSdsFamily), nameof(ShowBaud), nameof(IsTcpFamily), nameof(ShowPorts), nameof(ServerHint))]
+    [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private ScannerFamily.Info _selectedFamily;
 
     partial void OnSelectedFamilyChanged(ScannerFamily.Info? oldValue, ScannerFamily.Info newValue)
@@ -134,7 +136,17 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     /// <summary>Uniden SDS / HomePatrol: network control, favorites lists and the RTSP stream are available.</summary>
     public bool IsSdsFamily => SelectedFamily.Key == ScannerFamily.UnidenSds;
 
-    public bool ShowBaud => !IsSdsFamily;
+    /// <summary>Reached over TCP (rigctld, SDR programs): a server address instead of a COM port.</summary>
+    public bool IsTcpFamily => SelectedFamily.TcpPort is not null;
+
+    public bool ShowBaud => !IsSdsFamily && !IsTcpFamily;
+
+    public bool ShowPorts => !UseNetwork && !IsTcpFamily;
+
+    public string ServerHint => $"Server address, e.g. 127.0.0.1:{SelectedFamily.TcpPort ?? 4532} (rigctld and SDR++: 4532, gqrx: 7356)";
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
+    private string _server = "";
 
     public IReadOnlyList<int> BaudRates { get; } = [4800, 9600, 19200, 38400, 57600, 115200];
 
@@ -223,10 +235,14 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     /// <summary>One simulated scanner per tab, shared by its connection and its audio so they stay in step.</summary>
     private SimulatedScanner Simulator => _simulator ??= new SimulatedScanner(_settings.Simulator ?? SimulatedScanner.Sds200);
 
-    private string ConnectionTarget => IsSimulated ? $"sim://{_settings.Simulator}" : UseNetwork ? $"udp://{Host.Trim()}" : SelectedPort?.PortName ?? "";
+    private string ConnectionTarget => IsSimulated ? $"sim://{_settings.Simulator}"
+        : IsTcpFamily ? $"tcp://{Server.Trim()}"
+        : UseNetwork ? $"udp://{Host.Trim()}" : SelectedPort?.PortName ?? "";
 
     private bool CanConnect() =>
-        _session is null && (IsSimulated || (UseNetwork ? !string.IsNullOrWhiteSpace(Host) : SelectedPort is not null));
+        _session is null && (IsSimulated
+            || (IsTcpFamily ? !string.IsNullOrWhiteSpace(Server)
+                : UseNetwork ? !string.IsNullOrWhiteSpace(Host) : SelectedPort is not null));
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task ConnectAsync()
@@ -241,6 +257,11 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             session = sim.Info.Family == ScannerFamily.UnidenSds
                 ? new ScannerSession(() => new SimulatorTransport(sim))
                 : new ScannerSession(() => ScannerFamily.CreateBridge(sim.Info.Family, SimulatedDevices.Create(sim)!)!);
+        }
+        else if (IsTcpFamily)
+        {
+            var server = Server.Trim();
+            session = new ScannerSession(() => ScannerFamily.CreateBridge(family, ScannerFamily.OpenTcp(family, server))!);
         }
         else if (family != ScannerFamily.UnidenSds)
         {
@@ -302,6 +323,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _settings.Family = IsSdsFamily ? null : SelectedFamily.Key;
         _settings.BaudRate = IsSdsFamily || BaudRate == SelectedFamily.DefaultBaud ? null : BaudRate;
         _settings.Host = Host.Trim();
+        _settings.Server = string.IsNullOrWhiteSpace(Server) ? null : Server.Trim();
         _settings.SerialPort = SelectedPort?.PortName ?? _settings.SerialPort;
         _settings.PushIntervalMs = Math.Clamp(PushIntervalMs, 100, 5000);
         _settings.AudioSource = SelectedAudio?.Key ?? "none";

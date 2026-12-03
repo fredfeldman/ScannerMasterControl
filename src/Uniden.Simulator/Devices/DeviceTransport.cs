@@ -85,6 +85,10 @@ public static class SimulatedDevices
         "kenwood" => new KenwoodDevice(scanner),
         "yaesu" => new YaesuCatDevice(scanner),
         "yaesu-5byte" => new YaesuBinaryDevice(scanner),
+        "uniden-hp1" => new HomePatrolDevice(scanner),
+        "gre-psr" => new WhistlerDevice(scanner),
+        "alinco" => new AlincoDevice(scanner),
+        "rigctl" => new RigctlDevice(scanner),
         _ => null,
     };
 }

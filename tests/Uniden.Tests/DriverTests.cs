@@ -42,11 +42,22 @@ public class DriverTests
     [InlineData("TH-D74")]
     [InlineData("FT-991A")]
     [InlineData("FT-817")]
+    [InlineData("PSR-500")]
+    [InlineData("PSR-600")]
+    [InlineData("HomePatrol-1")]
+    [InlineData("rigctld")]
+    [InlineData("Gqrx")]
     public async Task Identifies_and_reports_a_conventional_call(string model)
     {
         var sim = At(model, a => a.Receiving && !a.Channel.IsTalkgroup && !a.Channel.Aprs);
         await using var session = await ConnectAsync(sim);
         Assert.Equal(model == "FT-817" ? "FT-817/857/897" : model, session.Identity!.Model);
+        if (model is "PSR-500" or "PSR-600" or "HomePatrol-1")
+        {
+            var named = await session.GetScannerInfoAsync();
+            Assert.Equal(sim.Now().Channel.Name, named.ChannelName);
+            Assert.Equal(sim.Now().System.Name, named.System?.Name);
+        }
         if (model is "AR-DV1" or "TRX-1" or "TRX-2") Assert.Equal(sim.Now().Channel.Name, (await session.GetScannerInfoAsync()).ChannelName);
 
         var info = await session.GetScannerInfoAsync();
@@ -71,6 +82,10 @@ public class DriverTests
     [InlineData("FT-991A")]
     [InlineData("FT-817")]
     [InlineData("VR-5000")]
+    [InlineData("PSR-500")]
+    [InlineData("HomePatrol-1")]
+    [InlineData("rigctld")]
+    [InlineData("Gqrx")]
     public async Task Idle_is_not_receiving(string model)
     {
         var sim = At(model, a => !a.Receiving);
@@ -96,6 +111,9 @@ public class DriverTests
     [InlineData("TS-590SG")]
     [InlineData("TH-D74")]
     [InlineData("FT-991A")]
+    [InlineData("HomePatrol-1")]
+    [InlineData("rigctld")]
+    [InlineData("Gqrx")]
     public async Task Volume_and_squelch_round_trip(string model)
     {
         var sim = new SimulatedScanner(model);
@@ -318,5 +336,144 @@ public class DriverTests
         Assert.False(YaesuBinaryDriver.Parse([0x14, 0x65, 0x20, 0x00, 0x08], 0x80).Receiving);
         Assert.True(YaesuBinaryDriver.ParseVr5000(0x95).Receiving);
         Assert.False(YaesuBinaryDriver.ParseVr5000(0x15).Receiving);
+    }
+
+    [Theory]
+    [InlineData("PSR-500")]
+    [InlineData("HomePatrol-1")]
+    public async Task Trunked_call_carries_the_talkgroup(string model)
+    {
+        var sim = At(model, a => a.Receiving && a.Channel.IsTalkgroup);
+        await using var session = await ConnectAsync(sim);
+        var info = await session.GetScannerInfoAsync();
+        Assert.Equal(sim.Now().Channel.Tgid.ToString(), info.TalkgroupId);
+        Assert.Equal(sim.Now().Channel.Name, info.ChannelName);
+        if (model == "HomePatrol-1") Assert.Equal(sim.Now().UnitId, info.UnitIdValue);
+    }
+
+    [Fact]
+    public async Task Psr_keys_use_the_psr_codes()
+    {
+        var sim = new SimulatedScanner("PSR-600");
+        var device = new WhistlerDevice(sim);
+        await using var session = new ScannerSession(() => ScannerFamily.CreateBridge("gre-psr", device)!, Fast);
+        session.Start();
+        await session.WaitConnectedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("PSR-600", session.Identity!.Model);
+        await session.QueryPlainAsync("KEY,S,P");
+        await session.QueryPlainAsync("KEY,5,P");
+        await session.GetScannerInfoAsync();
+        Assert.Equal(new byte[] { 15, 28 }, device.KeysPressed);
+    }
+
+    [Fact]
+    public async Task HomePatrol_keys_become_rmt_commands()
+    {
+        var sim = new SimulatedScanner("HomePatrol-1");
+        var device = new HomePatrolDevice(sim);
+        await using var session = new ScannerSession(() => ScannerFamily.CreateBridge("uniden-hp1", device)!, Fast);
+        session.Start();
+        await session.WaitConnectedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("HomePatrol-1 v2.05", session.Identity!.ToString());
+        await session.QueryPlainAsync("KEY,H,P");
+        await session.QueryPlainAsync("KEY,>,P");
+        await session.QueryPlainAsync("KEY,S,P");
+        Assert.Equal(["CHOLD", "CNEXT", "JPM SCN_MODE"], device.Actions);
+    }
+
+    [Fact]
+    public async Task SdrPlusPlus_reports_frequency_only()
+    {
+        var sim = At("SDR++", a => a.Receiving);
+        await using var session = await ConnectAsync(sim);
+        Assert.Equal("SDR++", session.Identity!.Model);
+        var info = await session.GetScannerInfoAsync();
+        Assert.Equal(sim.Now().Channel.FrequencyHz, info.FrequencyHz);
+        Assert.False(info.IsReceiving);
+        await Assert.ThrowsAsync<ScannerCommandException>(() => session.QueryPlainAsync(UnidenCommands.GetVolume));
+    }
+
+    [Theory]
+    [InlineData("DJ-X100")]
+    [InlineData("DX-R8")]
+    public async Task Alinco_reports_frequency(string model)
+    {
+        var sim = At(model, a => a.Receiving);
+        await using var session = await ConnectAsync(sim);
+        Assert.Equal(model, session.Identity!.Model);
+        var info = await session.GetScannerInfoAsync();
+        Assert.Equal(sim.Now().Channel.FrequencyHz, info.FrequencyHz);
+        if (model == "DJ-X100")
+        {
+            await session.QueryPlainAsync(UnidenCommands.SetVolume(29));
+            Assert.Equal(29, sim.Volume);
+        }
+    }
+
+    [Fact]
+    public void Rigctl_homepatrol_and_alinco_parsing()
+    {
+        Assert.Equal("RMT\tMODEL\t" + "RMT\tMODEL\t".Sum(c => (int)c), HomePatrolDriver.Command("RMT", "MODEL"));
+        Assert.Equal((154_430_000L, (string?)null), HomePatrolDriver.FrequencyOrTalkgroup("154.4300"));
+        Assert.Equal(((long?)null, "1234"), HomePatrolDriver.FrequencyOrTalkgroup("TGID:1234"));
+
+        var hamlib = RigctlDriver.Parse(RigctlDriver.Server.Hamlib, "145500000", "FM", "0", null, "1");
+        Assert.Equal((145_500_000L, "FM", true, -73), (hamlib.FrequencyHz!.Value, hamlib.Modulation, hamlib.Receiving, hamlib.RssiDbm!.Value));
+        Assert.False(RigctlDriver.Parse(RigctlDriver.Server.Hamlib, "145500000", "FM", "-50", null, null).Receiving);   // no DCD: weak
+        Assert.True(RigctlDriver.Parse(RigctlDriver.Server.Gqrx, "145500000", "FM", "-45.2", "-60.0", null).Receiving);
+        Assert.False(RigctlDriver.Parse(RigctlDriver.Server.Gqrx, "145500000", "FM", "-75.0", "-60.0", null).Receiving);
+
+        Assert.Equal(464_884_374L, AlincoDriver.Parse("464.884374, 464.884375", null, null).FrequencyHz);
+        var r8 = AlincoDriver.Parse(null, "14212000", "01");
+        Assert.Equal((14_212_000L, "LSB"), (r8.FrequencyHz!.Value, r8.Modulation));
+
+        Assert.Equal(("localhost", 7356), Uniden.Transport.TcpTransport.Parse("localhost:7356", 4532));
+        Assert.Equal(("10.0.0.5", 4532), Uniden.Transport.TcpTransport.Parse("10.0.0.5", 4532));
+        Assert.Equal(("::1", 4532), Uniden.Transport.TcpTransport.Parse("::1", 4532));
+        Assert.Equal(("::1", 7356), Uniden.Transport.TcpTransport.Parse("[::1]:7356", 4532));
+    }
+
+    [Fact]
+    public async Task Rigctl_works_over_a_real_tcp_connection()
+    {
+        var sim = At("rigctld", a => a.Receiving);
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var stop = new CancellationTokenSource();
+        var server = Task.Run(async () =>
+        {
+            // One connection: socket bytes in → simulated rigctld → socket bytes out.
+            using var client = await listener.AcceptTcpClientAsync(stop.Token);
+            var stream = client.GetStream();
+            var device = new RigctlDevice(sim);
+            await device.OpenAsync(stop.Token);
+            var pumpOut = Task.Run(async () =>
+            {
+                var buf = new byte[4096];
+                int n;
+                while ((n = await device.ReadAsync(buf, stop.Token)) > 0) await stream.WriteAsync(buf.AsMemory(0, n), stop.Token);
+            });
+            var inBuf = new byte[4096];
+            int read;
+            while ((read = await stream.ReadAsync(inBuf, stop.Token)) > 0) await device.WriteAsync(inBuf.AsMemory(0, read), stop.Token);
+            await device.DisposeAsync();
+        });
+        try
+        {
+            await using var session = new ScannerSession(() => ScannerFamily.CreateBridge("rigctl", ScannerFamily.OpenTcp("rigctl", $"127.0.0.1:{port}"))!, Fast);
+            session.Start();
+            await session.WaitConnectedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("rigctld", session.Identity!.Model);
+            var info = await session.GetScannerInfoAsync();
+            Assert.True(info.IsReceiving);
+            Assert.Equal(sim.Now().Channel.FrequencyHz, info.FrequencyHz);
+        }
+        finally
+        {
+            stop.Cancel();
+            listener.Stop();
+            try { await server; } catch { /* cancelled */ }
+        }
     }
 }

@@ -29,6 +29,9 @@ public sealed class ScannerSettings
     /// <summary>Serial speed for non-SDS families; null = the family's default.</summary>
     public int? BaudRate { get; set; }
 
+    /// <summary>"host:port" of a network-only type's server (rigctld, gqrx, SDR++).</summary>
+    public string? Server { get; set; }
+
     /// <summary>Model name of a simulated scanner (no hardware), e.g. "SDS200" or "IC-R8600"; null for a real one.</summary>
     public string? Simulator { get; set; }
 
