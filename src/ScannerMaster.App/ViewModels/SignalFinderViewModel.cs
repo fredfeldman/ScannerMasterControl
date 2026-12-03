@@ -81,6 +81,12 @@ public sealed partial class CandidateRow : ObservableObject
     /// <summary>What the scanner reported when it listened (Listen on scanner).</summary>
     [ObservableProperty] private string _heard = "";
 
+    /// <summary>How it differs from the sweep it's compared with ("New", "Gone", "Busier: …"), or "".</summary>
+    [ObservableProperty] private string _change = "";
+
+    /// <summary>A signal of the earlier sweep that this one doesn't have (shown greyed while comparing).</summary>
+    public bool IsGhost { get; init; }
+
     /// <summary>The scanner decoded digital (P25) on it.</summary>
     public bool Digital { get; set; }
 
@@ -462,8 +468,10 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         (_rateAt, _rateHz, _mhzPerSecond) = (default, 0, 0);
         _all.Clear();
         Candidates.Clear();
+        ResetComparison();
         OverloadWarning = "";
         IsRunning = true;
+        RefreshCompareTargets();
         Status = $"Sweeping {sweep.StartHz / 1e6:0.###}-{sweep.StopHz / 1e6:0.###} MHz with {source.Name}…";
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
@@ -653,6 +661,122 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         SavedSweeps.Clear();
         foreach (var sw in sweeps) SavedSweeps.Add(sw);
         SavedSweep = SavedSweeps.FirstOrDefault(x => x.Id == chosen) ?? SavedSweeps.FirstOrDefault();
+        RefreshCompareTargets();
+    }
+
+    // ------------------------------------------------------------------ compare with an earlier sweep
+
+    /// <summary>Saved sweeps that overlap the range shown now (not the one shown itself).</summary>
+    public ObservableCollection<SavedSweep> CompareTargets { get; } = [];
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CompareCommand))] private SavedSweep? _compareWith;
+
+    /// <summary>The sweep being compared with, or null.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComparing)), NotifyCanExecuteChangedFor(nameof(StopComparingCommand))]
+    private SavedSweep? _comparing;
+    public bool IsComparing => Comparing is not null;
+
+    /// <summary>While comparing, show only signals that are new, gone or changed.</summary>
+    [ObservableProperty] private bool _changesOnly;
+    partial void OnChangesOnlyChanged(bool value) => ApplyFilter();
+
+    [ObservableProperty] private string _comparisonSummary = "";
+
+    private IReadOnlyList<SavedSignal> _baseline = [];
+    private readonly List<CandidateRow> _ghosts = [];
+
+    /// <summary>The range and bin of what the grid shows: the running sweep, or the saved one opened.</summary>
+    private (long StartHz, long StopHz, double BinHz)? CurrentRange =>
+        Finder is { } f ? (f.Sweep.StartHz, f.Sweep.StopHz, f.Sweep.BinHz)
+        : Reviewing is { } r ? (r.StartHz, r.StopHz, r.BinHz)
+        : null;
+
+    private void RefreshCompareTargets()
+    {
+        var keep = CompareWith?.Id;
+        CompareTargets.Clear();
+        if (CurrentRange is { } range)
+            foreach (var sw in SavedSweeps.Where(x => x.Id != _sweepId && x.StartHz < range.StopHz && x.StopHz > range.StartHz))
+                CompareTargets.Add(sw);
+        CompareWith = CompareTargets.FirstOrDefault(x => x.Id == keep) ?? CompareTargets.FirstOrDefault();
+    }
+
+    private bool CanCompare() => CompareWith is not null;
+
+    /// <summary>Marks each signal new, gone or changed against the chosen earlier sweep (over the range both covered).</summary>
+    [RelayCommand(CanExecute = nameof(CanCompare))]
+    private void Compare()
+    {
+        if (CompareWith is not { } other || Store is not { } store) return;
+        try
+        {
+            _baseline = store.LoadSignals(other.Id);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Status = $"Can't read that sweep: {ex.Message}";
+            return;
+        }
+        _ghosts.Clear();
+        Comparing = other;
+        ApplyFilter();
+        Status = $"Comparing with the sweep of {other.Started:yyyy-MM-dd HH:mm}. Signals only in that sweep are shown greyed; tick Changes only to hide the ones that are the same.";
+    }
+
+    [RelayCommand(CanExecute = nameof(IsComparing))]
+    private void StopComparing()
+    {
+        ResetComparison();
+        ApplyFilter();
+    }
+
+    private void ResetComparison()
+    {
+        Comparing = null;
+        _baseline = [];
+        _ghosts.Clear();
+        foreach (var r in _all) r.Change = "";
+        ComparisonSummary = "";
+    }
+
+    /// <summary>Works the comparison out again for the rows shown now (the live sweep keeps changing).</summary>
+    private void UpdateComparison()
+    {
+        if (Comparing is not { } other || CurrentRange is not { } range) return;
+        var current = _all.Select(r => new ComparedSignal(r.Info, r.Tone)).ToList();
+        var before = _baseline.Select(x => new ComparedSignal(x.Info, x.Tone)).ToList();
+        var result = SweepComparison.Compare(before, (other.StartHz, other.StopHz, other.BinHz), current, range);
+        var byHz = _all.ToDictionary(r => r.ChannelHz);
+        var ghosts = _ghosts.ToDictionary(g => g.ChannelHz);
+        // Comparing an opened sweep with a later one: "new" and "gone" would read backwards.
+        var otherIsLater = Finder is null && Reviewing is { } shown && other.Started > shown.Started;
+        _ghosts.Clear();
+        foreach (var c in result.Changes)
+        {
+            if (c.Kind == ChangeKind.Gone && c.Before is { } b)
+            {
+                var saved = _baseline.First(x => x.Info.ChannelHz == b.Info.ChannelHz);
+                var ghost = ghosts.GetValueOrDefault(b.Info.ChannelHz) ?? new CandidateRow(b.Info with { IsOn = false })
+                {
+                    IsGhost = true, Name = saved.Name, Tone = saved.Tone, Heard = saved.Heard, Digital = saved.Digital,
+                };
+                ghost.Info = ghost.Info with { Status = StatusOf(ghost.ChannelHz) };
+                ghost.ActivityFrom = ActivityFrom;
+                ghost.ActivityTo = ActivityTo;
+                ghost.Change = otherIsLater
+                    ? $"Only in the later sweep (seen {b.Info.LastSeen:yyyy-MM-dd HH:mm})"
+                    : $"Gone (last seen {b.Info.LastSeen:yyyy-MM-dd HH:mm})";
+                _ghosts.Add(ghost);
+            }
+            else if (byHz.TryGetValue(c.ChannelHz, out var row))
+                row.Change = otherIsLater && c.Kind == ChangeKind.New ? "Not in the later sweep" : c.Label;
+        }
+        var counts = otherIsLater
+            ? $"{result.Count(ChangeKind.New)} not in the later sweep, {result.Count(ChangeKind.Gone)} only in the later sweep, " +
+              $"{result.Count(ChangeKind.Changed)} changed, {result.Count(ChangeKind.Same)} the same"
+            : result.Summary;
+        ComparisonSummary = $"Against {other.Started:yyyy-MM-dd HH:mm} ({other.StartHz / 1e6:0.###}-{other.StopHz / 1e6:0.###} MHz): {counts}" +
+                            (range.StartHz < other.StartHz || range.StopHz > other.StopHz ? " · only the range both swept is compared" : "");
     }
 
     /// <summary>Writes the grid's signals (with names, tones and what a scanner heard) to the sweep they belong to.</summary>
@@ -724,6 +848,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         ApplyFilter();
         _sweepId = sweep.Id;
         Reviewing = sweep;
+        ResetComparison();
+        RefreshCompareTargets();
         var length = (sweep.Ended ?? sweep.Started) - sweep.Started;
         Summary = $"Saved sweep: {saved.Count} signals ({_all.Count(r => r.Info.Status == CandidateStatus.New)} new) over " +
                   $"{sweep.StartHz / 1e6:0.###}-{sweep.StopHz / 1e6:0.###} MHz, {sweep.Started:yyyy-MM-dd HH:mm}" +
@@ -748,6 +874,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             Status = $"Can't delete that sweep: {ex.Message}";
             return;
         }
+        if (Comparing?.Id == sweep.Id)
+        {
+            ResetComparison();
+            ApplyFilter();
+        }
         if (_sweepId == sweep.Id)
         {
             _sweepId = null;
@@ -755,6 +886,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             _all.Clear();
             Candidates.Clear();
             Summary = "";
+            ResetComparison();
+            ApplyFilter();
         }
         RefreshSavedSweeps();
         Status = $"Deleted the sweep of {sweep.Started:yyyy-MM-dd HH:mm}.";
@@ -765,8 +898,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     private void ApplyFilter()
     {
-        var wanted = _all.Where(r => (!NewOnly || r.Info.Status == CandidateStatus.New)
-                                  && (!HideIgnored || r.Info.Status != CandidateStatus.Ignored)).ToList();
+        UpdateComparison();
+        var rows = Comparing is null ? _all : _all.Concat(_ghosts).OrderBy(r => r.ChannelHz).ToList();
+        var wanted = rows.Where(r => (!NewOnly || r.Info.Status == CandidateStatus.New)
+                                  && (!HideIgnored || r.Info.Status != CandidateStatus.Ignored)
+                                  && (!ChangesOnly || Comparing is null || r.Change.Length > 0)).ToList();
         // Update in place so the selection and scroll position survive.
         for (var i = Candidates.Count - 1; i >= 0; i--)
             if (!wanted.Contains(Candidates[i])) Candidates.RemoveAt(i);
@@ -848,6 +984,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             _all.Clear();
             Candidates.Clear();
             Summary = "";
+            ResetComparison();
+            RefreshCompareTargets();
             Status = "Closed the saved sweep (it's still under Saved sweeps).";
             return;
         }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: compare sweeps
+- **Compare with** offers the saved sweeps that cover some of the same range. **Compare** marks each signal against the chosen one in a new **Change** column: **New**; **Gone** (shown as a greyed row, so it can still be added to a list or listened to); or what changed: busier or quieter, stronger or weaker, or a different tone. Unchanged signals are left blank.
+- Levels are compared by SNR rather than raw level, so a different gain or receiver doesn't make every signal look changed. Busyness is compared only when both sweeps visited the signal enough to tell.
+- Only the range both sweeps covered is compared. Signals outside it are marked as outside the other sweep rather than new or gone.
+- A line under the grid sums it up ("Against 2026-12-01 21:00: 3 new, 1 gone, 2 changed, 14 the same"). **Changes only** hides the signals that are the same.
+- It works for a running sweep, updating as the sweep goes on, and for a saved sweep that's opened. Compared with a later sweep, signals are marked "only in the later sweep" or "not in the later sweep" instead of gone or new.
+
 ## 1.16.0 (2026-12-03)
 
 ### Scanner tab: an Options panel to keep the screen tidy

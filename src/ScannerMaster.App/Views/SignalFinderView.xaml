@@ -136,6 +136,15 @@
                     <Button Content="Delete" Command="{Binding DeleteSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Delete saved sweep" />
                     <TextBlock Text="Showing a saved sweep" Foreground="#FF6FA8FF" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"
                                Visibility="{Binding IsReviewing, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="Compare with" VerticalAlignment="Center" Margin="16,0,6,0" />
+                    <ComboBox Width="360" ItemsSource="{Binding CompareTargets}" SelectedItem="{Binding CompareWith}" AutomationProperties.Name="Compare with"
+                              ToolTip="An earlier saved sweep that covers some of the same range" />
+                    <Button Content="Compare" Command="{Binding CompareCommand}" Margin="6,0,0,0"
+                            ToolTip="Mark each signal new, gone or changed (busier, quieter, stronger, weaker, a different tone) against that sweep, over the range both covered" />
+                    <Button Content="Stop comparing" Command="{Binding StopComparingCommand}" Margin="6,0,0,0" />
+                    <CheckBox Content="Changes only" IsChecked="{Binding ChangesOnly}" VerticalAlignment="Center" Margin="10,0,0,0"
+                              Visibility="{Binding IsComparing, Converter={StaticResource BoolToVis}}"
+                              ToolTip="Hide the signals that are the same in both sweeps" />
                 </WrapPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                     <TextBlock Text="Identify with" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -162,6 +171,8 @@
                             ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
                 </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" />
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding ComparisonSummary}" Foreground="#FF6FA8FF" Margin="0,4,0,0" TextWrapping="Wrap"
+                           Visibility="{Binding IsComparing, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Comparison summary" />
                 <!-- The selected signal's on-air history -->
                 <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0" Visibility="{Binding HasSelectedCandidate, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
@@ -184,11 +195,23 @@
                                         AutomationProperties.Name="Busy by hour"
                                         ToolTip="How busy the selected signal is at each hour of the day (scaled to its busiest hour). Grey: hours watched; empty: not watched" />
                 </Grid>
+                <FrameworkElement x:Name="CompareProxy" Visibility="Collapsed" DockPanel.Dock="Bottom" />
                 <DataGrid x:Name="CandidatesGrid" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}"
                           AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Extended"
                           Background="Transparent" RowBackground="Transparent" BorderThickness="0"
                           AutomationProperties.Name="Found signals">
+                    <DataGrid.RowStyle>
+                        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                            <Style.Triggers>
+                                <!-- Signals of the earlier sweep that this one doesn't have -->
+                                <DataTrigger Binding="{Binding IsGhost}" Value="True">
+                                    <Setter Property="Opacity" Value="0.5" />
+                                    <Setter Property="FontStyle" Value="Italic" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.RowStyle>
                     <DataGrid.Columns>
                         <DataGridTemplateColumn Header="" Width="18" IsReadOnly="True">
                             <DataGridTemplateColumn.CellTemplate>
@@ -211,6 +234,8 @@
                         <DataGridTextColumn Header="MHz" Binding="{Binding Frequency, Mode=OneWay}" Width="90" FontWeight="SemiBold" IsReadOnly="True" />
                         <DataGridTextColumn Header="Name (editable)" Binding="{Binding Name}" Width="170" />
                         <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="70" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Change" Binding="{Binding Change, Mode=OneWay}" Width="150" IsReadOnly="True"
+                                            Visibility="{Binding Source={x:Reference CompareProxy}, Path=DataContext.IsComparing, Converter={StaticResource BoolToVis}}" />
                         <DataGridTextColumn Header="Band" Binding="{Binding Band, Mode=OneWay}" Width="100" IsReadOnly="True" />
                         <DataGridTextColumn Header="Mode" Binding="{Binding Modulation, Mode=OneWay}" Width="62" IsReadOnly="True" />
                         <DataGridTextColumn Header="Tone" Binding="{Binding Tone}" Width="100" />
