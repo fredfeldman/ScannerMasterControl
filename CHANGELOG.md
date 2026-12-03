@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0 (2026-12-03)
 
 ### Signal finder: identify every new signal unattended
 - **Identify all new** has the scanner under **Identify with** listen to every new signal not yet identified, one after another, for the time set beside it. Signals on the air right now go first, since the scanner hears them at once, then the busiest. Each result fills in **Tone** and **Scanner heard** as **Listen on scanner** does.
