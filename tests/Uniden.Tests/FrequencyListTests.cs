@@ -248,6 +248,36 @@ public sealed class ScannerCardTests : IDisposable
         Assert.Equal(3, Card.ReadFavoritesLists().Count);
     }
 
+    [Fact]
+    public void Writes_tones_in_the_scanners_own_audio_option_format_and_reads_them_back()
+    {
+        var list = new FrequencyList
+        {
+            Name = "Found",
+            Entries =
+            [
+                new() { System = "Signal finder", Department = "VHF high", Name = "Fire", FrequencyHz = 154_430_000, Modulation = "NFM", Tone = "CTCSS 156.7" },
+                new() { System = "Signal finder", Department = "VHF high", Name = "EMS", FrequencyHz = 155_340_000, Modulation = "NFM", Tone = "D023N" },
+                new() { System = "Signal finder", Department = "VHF high", Name = "PD", FrequencyHz = 155_760_000, Modulation = "AUTO", Tone = "NAC 293" },
+                new() { System = "Signal finder", Department = "VHF high", Name = "Open", FrequencyHz = 155_820_000, Modulation = "NFM" },
+            ],
+        };
+        var (file, backup, _) = Card.WriteConventionalList(list);
+        _created.Add(backup);
+
+        var audio = File.ReadAllLines(Path.Combine(Fav, file)).Where(l => l.StartsWith("C-Freq	", StringComparison.Ordinal))
+            .Select(l => l.Split('	')[7]).ToList();
+        Assert.Equal(["TONE=C156.7", "TONE=D023", "NAC=293", ""], audio);
+
+        var back = Card.ReadFavoritesList(Card.ReadFavoritesLists().Single(f => f.Name == "Found"));
+        Assert.Equal(["CTCSS 156.7", "DCS 023", "NAC 293", ""], back.Entries.Select(e => e.Tone));
+
+        // Lists the scanner wrote keep their tones when read.
+        var others = Card.ReadFavoritesLists().Where(f => f.FileName != file).SelectMany(f => Card.ReadFavoritesList(f).Entries).ToList();
+        Assert.Contains(others, e => e.Tone == "CTCSS 67.0");
+        Assert.Contains(others, e => e.Tone == "CTCSS 151.4");
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }

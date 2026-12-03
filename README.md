@@ -58,7 +58,7 @@ The **Frequency lists** tab keeps your own channel lists, saved automatically.
 | Back up / restore the scanner | **Back up…** saves favorites lists and settings (`profile.cfg`) to a .zip. **Restore…** puts them back after backing up the current state. The database and recordings are left alone. |
 | Write a list to the scanner | Select a list, then **Write selected list to card…**. It's added as a new favorites list (conventional channels only) and the card is backed up first. Switch the scanner back out of Mass Storage mode afterwards. |
 
-**Writing to the card:** the app copies the file layout from a conventional favorites list already on your card, such as an FRS/GMRS list. It changes only names, frequencies, modulation and avoid, and clears tone squelch and location limits. If the card has no conventional list to copy from, it refuses. Backups are kept in `%LocalAppData%\ScannerMasterControl\card-backups`.
+**Writing to the card:** the app copies the file layout from a conventional favorites list already on your card, such as an FRS/GMRS list. It changes only names, frequencies, modulation, avoid and tone (CTCSS, DCS or P25 NAC, written as the scanner writes them), and clears location limits. If the card has no conventional list to copy from, it refuses. Backups are kept in `%LocalAppData%\ScannerMasterControl\card-backups`.
 
 **Scanner profiles:** on the Overview tab, **Export profiles…** saves the app's scanner setups (connection, audio and recording options) to a `.smcprofiles.json` file, and **Import profiles…** adds them on another PC.
 
@@ -86,6 +86,7 @@ The **Signal finder** tab sweeps a band with a software-defined radio and lists 
 | Hide birdies and broadcast | Select them and press **Ignore**. They stay ignored in later sweeps; untick **Hide ignored** to see them. |
 | Only see what you don't have | Tick **New only** |
 | Save the results | **Export CSV…** |
+| Program another radio | On **Frequency lists**, **Export…** and choose **CHIRP CSV**. Open the file in CHIRP and copy the channels into your radio. Tones go in as TSQL (CTCSS) or DTCS (DCS). |
 | Find out what a signal is | Connect a scanner, select the signal, choose the scanner under **Identify with** and press **Listen on scanner** (see below) |
 
 **Identify with a scanner:** an SDR sweep shows where the signals are, but not their tone or whether they're digital. **Listen on scanner** holds a connected scanner on the selected signal (quick search hold on Uniden scanners) for up to the time set beside it, and fills in **Tone** (CTCSS, DCS or P25 NAC) and **Scanner heard** (how long the squelch was open, digital or not, mode, signal strength). It stops early once the tone is clear. The scanner stays on the frequency afterwards so you can keep listening; set it scanning again when you're done. If the scanner's tab has **Record calls** on, **Play clip** plays the recording. **Add to list** takes the tone into the frequency list. For the tone to be detected, the scanner's own search settings may need CTCSS/DCS search turned on.

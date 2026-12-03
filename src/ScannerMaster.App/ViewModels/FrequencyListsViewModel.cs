@@ -307,12 +307,20 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         var dlg = new SaveFileDialog
         {
             Title = "Export frequency list",
-            Filter = "CSV (*.csv)|*.csv|Scanner Master Control list (*.smclist.json)|*.smclist.json",
+            Filter = "CSV (*.csv)|*.csv|Scanner Master Control list (*.smclist.json)|*.smclist.json|CHIRP CSV, for other radios (*.csv)|*.csv",
             FileName = Path.GetFileNameWithoutExtension(UniquePath(s.Name)),
         };
         if (dlg.ShowDialog() != true) return;
         try
         {
+            if (dlg.FilterIndex == 3)
+            {
+                var (written, skipped) = s.List.SaveChirpCsv(dlg.FileName);
+                Status = $"Exported {written} channels of '{s.Name}' for CHIRP to {dlg.FileName}" +
+                         (skipped > 0 ? $" ({skipped} talkgroups left out: CHIRP has no trunking)." : ".") +
+                         " In CHIRP, open it and copy the channels into your radio's memories.";
+                return;
+            }
             if (dlg.FilterIndex == 2 || dlg.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) s.List.SaveJson(dlg.FileName);
             else s.List.SaveCsv(dlg.FileName);
             Status = $"Exported '{s.Name}' to {dlg.FileName}.";

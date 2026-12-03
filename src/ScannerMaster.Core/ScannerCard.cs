@@ -1,3 +1,4 @@
+using Uniden.Protocol;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -200,6 +201,7 @@ public sealed class ScannerCard
                         Kind = EntryKind.Conventional,
                         FrequencyHz = long.TryParse(f[Avoid + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var hz) ? hz : null,
                         Modulation = FrequencyList.NormalizeModulation(f[Avoid + 2]),
+                        Tone = f.Length > Avoid + 3 ? FrequencyEntry.NormalizeTone(f[Avoid + 3]) : "",
                     });
                     break;
                 case "TGID" when f.Length > Avoid + 1:
@@ -265,7 +267,8 @@ public sealed class ScannerCard
                     var f = Fill(template.Freq, Clean(c.Name, 32), c.Avoid ? "On" : "Off");
                     f[Avoid + 1] = c.FrequencyHz!.Value.ToString(CultureInfo.InvariantCulture);
                     f[Avoid + 2] = c.Modulation is "" ? "AUTO" : c.Modulation;
-                    if (f.Length > Avoid + 3) f[Avoid + 3] = ""; // audio option (CTCSS/DCS/NAC): none
+                    // Audio option, as the scanner writes it: TONE=C151.4, TONE=D023, NAC=293, or empty for none.
+                    if (f.Length > Avoid + 3) f[Avoid + 3] = SubAudio.Parse(c.Tone)?.UnidenAudioOption ?? "";
                     sb.Append(string.Join('\t', f)).Append("\r\n");
                 }
             }

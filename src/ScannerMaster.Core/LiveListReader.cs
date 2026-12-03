@@ -51,6 +51,8 @@ public static class LiveListReader
                         e.Kind = EntryKind.Conventional;
                         e.FrequencyHz = UnidenValues.ParseFrequencyHz(ch["Freq"]);
                         e.Modulation = FrequencyList.NormalizeModulation(ch["Mod"] ?? "");
+                        // SAS is the channel's sub-audio setting ("All" when it has none).
+                        e.Tone = SubAudio.Parse(ch["SAS"])?.ToString() ?? "";
                     }
                     list.Entries.Add(e);
                 }

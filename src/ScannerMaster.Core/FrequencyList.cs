@@ -124,6 +124,55 @@ public sealed class FrequencyList
         }
     }
 
+    // ------------------------------------------------------------------ CHIRP
+
+    /// <summary>The columns of CHIRP's generic CSV format.</summary>
+    public const string ChirpHeader =
+        "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,RxDtcsCode,CrossMode,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL,DVCODE";
+
+    /// <summary>Saves the conventional channels in CHIRP's CSV format; returns (written, skipped talkgroups).</summary>
+    public (int Written, int Skipped) SaveChirpCsv(string path)
+    {
+        using var w = new StreamWriter(path, false, new UTF8Encoding(false));
+        return WriteChirpCsv(w);
+    }
+
+    /// <summary>
+    /// Writes CHIRP's generic CSV, for programming other radios with CHIRP: simplex, receive tone as TSQL
+    /// (CTCSS) or DTCS (DCS) so the radio only opens for that channel, avoided channels marked to skip.
+    /// A P25 NAC has no CHIRP field, so it goes in the comment. Talkgroups are left out.
+    /// </summary>
+    public (int Written, int Skipped) WriteChirpCsv(TextWriter w)
+    {
+        w.WriteLine(ChirpHeader);
+        var location = 0;
+        foreach (var e in Entries.Where(e => e.Kind == EntryKind.Conventional && e.FrequencyHz is not null))
+        {
+            var hz = e.FrequencyHz!.Value;
+            var sub = SubAudio.Parse(e.Tone);
+            var (tone, ctcss, dcs) = sub switch
+            {
+                { Kind: SubAudioKind.Ctcss } s => ("TSQL", s.Hz.ToString("0.0", CultureInfo.InvariantCulture), "023"),
+                { Kind: SubAudioKind.Dcs } s => ("DTCS", "88.5", s.Value.ToString("D3", CultureInfo.InvariantCulture)),
+                _ => ("", "88.5", "023"),
+            };
+            var mode = e.Modulation switch { "AM" => "AM", "WFM" or "FMB" => "WFM", "FM" => "FM", _ => "NFM" };
+            var step = new[] { 5_000, 6_250, 2_500, 12_500 }.FirstOrDefault(s => hz % s == 0) is var st and > 0 ? st : 5_000;
+            var comment = string.Join("; ", new[] { e.Service, sub is { Kind: SubAudioKind.Nac } n ? n.ToString() : "", e.Notes }
+                .Where(x => !string.IsNullOrWhiteSpace(x)));
+            string[] cells =
+            [
+                location++.ToString(CultureInfo.InvariantCulture), e.Name,
+                (hz / 1e6).ToString("0.000000", CultureInfo.InvariantCulture), "", "0.000000",
+                tone, ctcss, ctcss, dcs, "NN", dcs, "Tone->Tone", mode,
+                (step / 1000.0).ToString("0.00", CultureInfo.InvariantCulture), e.Avoid ? "S" : "", "1.0W",
+                comment.Length > 60 ? comment[..60] : comment, "", "", "", "",
+            ];
+            w.WriteLine(string.Join(',', cells.Select(CsvExport.Field)));
+        }
+        return (location, Entries.Count - location);
+    }
+
     /// <summary>
     /// Reads CSV. Columns are matched by header name (case-insensitive, any order, extra columns ignored).
     /// The minimum is a frequency column: "Frequency"/"Frequency MHz"/"Freq". Header aliases cover common

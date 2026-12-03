@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Tones go to the scanner and to other radios
+- **Write to SD card** now writes each channel's tone in the scanner's own format (`TONE=C156.7`, `TONE=D023`, `NAC=293`, as found in lists the scanner wrote), so a signal found and identified with the Signal finder plays on the scanner with its tone squelch set, with no editing by hand. Channels without a tone stay open (no tone squelch), as before.
+- Reading a favorites list from the SD card, or live from the scanner, now brings its tones into the frequency list too.
+- **Export…** on Frequency lists can save a **CHIRP CSV**, for programming other radios (handhelds, mobiles, other scanners) with CHIRP. CTCSS goes in as TSQL and DCS as DTCS, so the radio opens only for that channel; avoided channels are marked to skip; a P25 NAC goes in the comment (CHIRP has no NAC field); talkgroups are left out.
+
 ## 1.11.0 (2026-12-03)
 
 ### Signal finder: identify with a scanner

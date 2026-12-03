@@ -45,7 +45,7 @@
                         <Button Content="New" Command="{Binding NewListCommand}" Margin="0,0,6,6" />
                         <Button Content="Import file…" Command="{Binding ImportFileCommand}" Margin="0,0,6,6"
                                 ToolTip="CSV (e.g. a RadioReference export) or a .smclist.json file" />
-                        <Button Content="Export…" Command="{Binding ExportListCommand}" Margin="0,0,6,6" ToolTip="Save the selected list as CSV or JSON" />
+                        <Button Content="Export…" Command="{Binding ExportListCommand}" Margin="0,0,6,6" ToolTip="Save the selected list as CSV or JSON, or as a CHIRP CSV for programming other radios" />
                         <Button Content="Duplicate" Command="{Binding DuplicateListCommand}" Margin="0,0,6,6" />
                         <Button Content="Delete" Command="{Binding DeleteListCommand}" Margin="0,0,6,6" />
                     </WrapPanel>

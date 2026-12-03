@@ -62,6 +62,17 @@ public readonly partial record struct SubAudio(SubAudioKind Kind, int Value)
         _ => null,
     };
 
+    /// <summary>
+    /// The audio option field of a C-Freq record in an SDS/HomePatrol favorites file, as the scanner writes it:
+    /// "TONE=C151.4", "TONE=D023", "NAC=293" (hex). Seen on a real card; a NAC search is "NAC=Srch".
+    /// </summary>
+    public string UnidenAudioOption => Kind switch
+    {
+        SubAudioKind.Ctcss => $"TONE=C{Hz.ToString("0.0", CultureInfo.InvariantCulture)}",
+        SubAudioKind.Dcs => $"TONE=D{Value:D3}",
+        _ => $"NAC={Value:X3}",
+    };
+
     public static SubAudio? FromUnidenCode(int code) => code switch
     {
         >= 64 and <= 113 => Ctcss(CtcssTones[code - 64]),
