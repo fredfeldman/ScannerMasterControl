@@ -60,7 +60,9 @@ public sealed class RemoteBridge : IRemoteBackend, IDisposable
     private static RemoteScanner ToRemote(ScannerViewModel s) => new(
         s.Settings.Id, s.Name, s.StateText, s.IdentityText, s.IsConnected, s.IsReceiving,
         s.Mode, s.SystemName, s.DepartmentName, s.ChannelName, s.TalkgroupText, s.UnitText, s.ServiceType,
-        s.FrequencyText, s.SiteText, s.RssiText, s.SignalText.Count(c => c == '▮'), s.P25Status, s.OverlayText,
+        s.FrequencyText, s.SiteText, s.RssiText, s.SignalText.Count(c => c == '▮'), s.P25Status,
+        // The sticky display's "Scanning" mark rides in the overlay line, so the web remote shows it too.
+        string.Join("  ", new[] { s.DisplayHeldText, s.OverlayText }.Where(t => t.Length > 0)),
         s.Volume, s.Squelch, s.SystemHold, s.DepartmentHold, s.ChannelHold, s.ChannelAvoided, s.Recording, s.AudioStatus);
 
     private static RemoteCall ToRemote(long id, string scanner, CallRecord c, string? audio) => new(

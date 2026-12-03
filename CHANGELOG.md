@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Scanner tab: sticky call log and sticky display (both off by default)
+- **Sticky calls within [2] s** (above the call log): while the scanner's delay time is still running, a new transmission on the same system and the same talkgroup or conventional channel updates the last line instead of adding one: its end, length, strongest RSSI, and every unit ID that talked ("7001, 7002"). A different talkgroup or channel always starts a new line. The scanners don't report their delay time, so set it here (default 2 s); the line also closes as soon as the scanner shows another system or channel.
+- On an analog channel the scanner often reports the carrier a moment before it decodes the CTCSS/DCS tone. A transmission first seen without a tone, or under an untoned entry for the same frequency, still continues the line; two different tones on one frequency stay separate. The line keeps the toned channel's name.
+- **Recordings:** a sticky line has one WAV. Between transmissions the recording pauses, and each new transmission starts with up to 0.75 s of pre-roll, so the file holds the whole exchange without the silent gaps. The line is written to `calls.db` once, when it closes, with its total length from the first key-up to the last. While it can still grow, its length shows with "…" and the ▶ button appears when it closes. Lines go to the Overview, the web remote and the Signal finder when they close.
+- **Sticky display: keep the last call shown while scanning** (under the display): between calls the display keeps the last call instead of the systems the scanner passes, dimmed, with a green **SCANNING · last call 12:03:05** mark. The next call replaces it. Signal, mode and the HOLD badges stay live. The web remote shows the mark in its overlay line.
+- The simulated scanners now split each voice call into two key-ups with a short gap (the reply), and the simulated SDS reports an analog channel's tone a moment after the carrier, so both options can be tried without hardware.
+
 ## 1.15.0 (2026-12-03)
 
 ### Signal finder: identify every new signal unattended

@@ -43,7 +43,10 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     private readonly AudioController _audio = new();
     private readonly ClipPlayer _player = new();
     private ScannerSession? _session;
+    private readonly StickyCalls _sticky;
     private RecentCall? _liveCall;
+    private string? _livePath;
+    private ScannerInfo? _lastCallInfo;
     private RecentCall? _playing;
     private bool _applyingStatus;
     private DateTime _lastUserLevelChange = DateTime.MinValue;
@@ -64,9 +67,13 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _recordCalls = settings.RecordCalls;
         _listenAudio = settings.MonitorAudio;
         _recordingFolder = app.RecordingFolder;
+        _stickyCallLog = settings.StickyCallLog;
+        _stickyHangSeconds = Math.Clamp(settings.StickyHangSeconds, 0.5, 30);
+        _stickyDisplay = settings.StickyDisplay;
+        _sticky = new StickyCalls(_stickyCallLog, TimeSpan.FromSeconds(_stickyHangSeconds));
 
         _tracker.CallStarted += OnCallStarted;
-        _tracker.CallUpdated += c => _liveCall?.Apply(c);
+        _tracker.CallUpdated += c => _liveCall?.Apply(_sticky.Update(c));
         _tracker.CallEnded += OnCallEnded;
         _audio.StatusChanged += s => AudioStatus = s;
         _audio.AprsDecoded += d => _ui.BeginInvoke(() => OnAprsDecoded(d));
@@ -233,7 +240,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     public string SimulatorText => IsSimulated ? $"Simulated {_settings.Simulator} (no hardware)" : "";
 
     /// <summary>One simulated scanner per tab, shared by its connection and its audio so they stay in step.</summary>
-    private SimulatedScanner Simulator => _simulator ??= new SimulatedScanner(_settings.Simulator ?? SimulatedScanner.Sds200);
+    private SimulatedScanner Simulator => _simulator ??= new SimulatedScanner(_settings.Simulator ?? SimulatedScanner.Sds200) { KeyUpGaps = true };
 
     private string ConnectionTarget => IsSimulated ? $"sim://{_settings.Simulator}"
         : IsTcpFamily ? $"tcp://{Server.Trim()}"
@@ -299,6 +306,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         await session.StopAsync();
         await session.DisposeAsync();
         _tracker.Flush(DateTimeOffset.UtcNow);
+        CloseStickyLine();
         await _audio.StopAsync();
         State = ConnectionState.Disconnected;
         IdentityText = "";
@@ -350,6 +358,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
                 break;
             case ConnectionState.Reconnecting:
                 _tracker.Flush(DateTimeOffset.UtcNow);
+                CloseStickyLine();
                 StatusMessage = $"Connection lost{Reason(session)}. Retrying…";
                 break;
             case ConnectionState.Connecting when session.LastError is not null:
@@ -548,20 +557,46 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     [ObservableProperty] private int _volume;
     [ObservableProperty] private int _squelch;
 
+    /// <summary>Sticky display: keep the last call on the display between calls, marked "Scanning".</summary>
+    [ObservableProperty] private bool _stickyDisplay;
+
+    partial void OnStickyDisplayChanged(bool value)
+    {
+        _settings.StickyDisplay = value;
+        _app.Save();
+        if (!value) DisplayHeldText = "";
+    }
+
+    /// <summary>
+    /// "SCANNING · last call 12:03:05" while the sticky display shows the last call instead of what the scanner
+    /// shows now; empty otherwise.
+    /// </summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDisplayHeld))]
+    private string _displayHeldText = "";
+
+    public bool IsDisplayHeld => DisplayHeldText.Length > 0;
+
     private void ApplyStatus(ScannerInfo info)
     {
         if (_session is null) return;
         _tracker.Observe(info);
+        if (_sticky.Expire(info.Received, info) is { } line) LogLine(line);
+
+        // Sticky display: the call fields come from the last snapshot that was receiving, until a new call opens the squelch.
+        var call = info;
+        if (info.IsReceiving) _lastCallInfo = info;
+        else if (StickyDisplay && _lastCallInfo is { } last && !StillOn(info, last)) call = last;
+        DisplayHeldText = ReferenceEquals(call, info) ? "" : $"SCANNING · last call {_lastCallInfo!.Received.ToLocalTime():HH:mm:ss}";
 
         Mode = info.Mode ?? "";
-        SystemName = info.System?.Name ?? "";
-        DepartmentName = info.Department?.Index is null ? "" : info.Department?.Name ?? "";
-        ChannelName = info.ChannelName ?? (info.IsReceiving ? "(unknown channel)" : "Scanning…");
-        TalkgroupText = info.TalkgroupId is { } tg ? $"TGID {tg}" : "";
-        UnitText = info.UnitIdValue is { } uid ? $"UID {uid}" : "";
-        ServiceType = info.ServiceType ?? "";
-        FrequencyText = info.FrequencyHz is { } hz ? $"{hz / 1e6:F5} MHz {info.Modulation}".TrimEnd() : "";
-        SiteText = info.Site?.Name is { } site ? $"Site: {site}" : "";
+        SystemName = call.System?.Name ?? "";
+        DepartmentName = call.Department?.Index is null ? "" : call.Department?.Name ?? "";
+        ChannelName = call.ChannelName ?? (call.IsReceiving ? "(unknown channel)" : "Scanning…");
+        TalkgroupText = call.TalkgroupId is { } tg ? $"TGID {tg}" : "";
+        UnitText = call.UnitIdValue is { } uid ? $"UID {uid}" : "";
+        ServiceType = call.ServiceType ?? "";
+        FrequencyText = call.FrequencyHz is { } hz ? $"{hz / 1e6:F5} MHz {call.Modulation}".TrimEnd() : "";
+        SiteText = call.Site?.Name is { } site ? $"Site: {site}" : "";
         RssiText = info.Rssi is { } r ? $"{r} dBm" : "";
         P25Status = info.P25Status ?? "";
         OverlayText = string.Join("  ", info.ViewText);
@@ -593,11 +628,17 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
     }
 
+    /// <summary>The scanner still shows the channel of the last call (its delay time): nothing to hold.</summary>
+    private static bool StillOn(ScannerInfo now, ScannerInfo last) =>
+        now.ChannelName is not null && now.ChannelName == last.ChannelName && now.System?.Name == last.System?.Name;
+
     private void ClearDisplay()
     {
         Mode = SystemName = DepartmentName = ChannelName = TalkgroupText = UnitText = ServiceType = "";
         FrequencyText = SiteText = RssiText = OverlayText = P25Status = SignalText = "";
         IsReceiving = SystemHold = DepartmentHold = ChannelHold = ChannelAvoided = Recording = KeyLock = Attenuator = false;
+        DisplayHeldText = "";
+        _lastCallInfo = null;
     }
 
     partial void OnVolumeChanged(int value)
@@ -718,9 +759,44 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             : $"{Calls.Count}{(Calls.Count == MaxListedCalls ? "+" : "")} of {total} calls match";
     }
 
+    /// <summary>
+    /// Sticky call log: a transmission on the same system and talkgroup or channel within the scanner's delay time
+    /// continues the last line (and its recording) instead of adding one.
+    /// </summary>
+    [ObservableProperty] private bool _stickyCallLog;
+
+    partial void OnStickyCallLogChanged(bool value)
+    {
+        _settings.StickyCallLog = value;
+        _app.Save();
+        _sticky.Enabled = value;
+        if (!value && _sticky.IsHanging) CloseStickyLine();
+    }
+
+    /// <summary>The scanner's delay time in seconds (no status reports it): how long a sticky line stays open.</summary>
+    [ObservableProperty] private double _stickyHangSeconds;
+
+    partial void OnStickyHangSecondsChanged(double value)
+    {
+        var seconds = Math.Clamp(double.IsFinite(value) ? value : 2, 0.5, 30);
+        _settings.StickyHangSeconds = seconds;
+        _app.Save();
+        _sticky.HangTime = TimeSpan.FromSeconds(seconds);
+    }
+
     private void OnCallStarted(CallRecord call)
     {
+        var start = _sticky.Start(call);
+        if (start.Closed is { } closed) LogLine(closed);
+        if (start.Continues && _liveCall is not null)
+        {
+            if (_livePath is not null && !_audio.ResumeCall())
+                AppLog.Info($"[{Name}] recording of {_liveCall.Channel} could not go on (audio restarted); the line keeps the first part");
+            _liveCall.Apply(_sticky.Line!);
+            return;
+        }
         var path = _audio.BeginCall(call);
+        _livePath = path;
         _liveCall = new RecentCall(call, path);
         if (string.IsNullOrWhiteSpace(CallFilter))
         {
@@ -731,9 +807,30 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
 
     private void OnCallEnded(CallRecord call)
     {
-        var path = _audio.EndCall();
+        var (line, logNow) = _sticky.End(call);
+        if (logNow)
+        {
+            LogLine(line);
+            return;
+        }
+        // Sticky: the line stays open for the delay time; its recording waits without writing the gap.
+        _audio.PauseCall();
+        _liveCall?.Apply(line, hanging: true);
+    }
+
+    /// <summary>Logs the sticky line that is still open, if any (disconnect, option switched off).</summary>
+    private void CloseStickyLine()
+    {
+        if (_sticky.Close(DateTimeOffset.UtcNow) is { } line) LogLine(line);
+    }
+
+    /// <summary>Finishes a line: closes its recording and writes it to calls.db.</summary>
+    private void LogLine(CallRecord call)
+    {
+        var path = _audio.EndCall() ?? _livePath;
         var live = _liveCall;
         _liveCall = null;
+        _livePath = null;
         live?.Apply(call, path);
         try
         {

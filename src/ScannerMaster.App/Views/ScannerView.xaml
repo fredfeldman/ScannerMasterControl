@@ -156,6 +156,14 @@
 
                         <Rectangle Height="1" Fill="#2B2B22" Margin="0,8" />
 
+                        <!-- Sticky display: the lines below are the last call, not what the scanner shows now -->
+                        <Border Style="{StaticResource Badge}" Background="#2E7D32" HorizontalAlignment="Left" Margin="0,0,0,4"
+                                AutomationProperties.Name="{Binding DisplayHeldText}"
+                                ToolTip="Sticky display: the scanner is scanning; this is the last call it received. A new call replaces it."
+                                Visibility="{Binding IsDisplayHeld, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="{Binding DisplayHeldText}" />
+                        </Border>
+
                         <DockPanel Margin="0,2">
                             <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Background="{StaticResource BadgeHold}"
                                     Visibility="{Binding SystemHold, Converter={StaticResource BoolToVis}}">
@@ -184,7 +192,17 @@
                                     <TextBlock Style="{StaticResource BadgeText}" Text="AVOID" />
                                 </Border>
                             </StackPanel>
-                            <TextBlock Style="{StaticResource LcdLine}" Text="{Binding ChannelName}" FontSize="26" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding ChannelName}" FontSize="26" FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource LcdLine}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDisplayHeld}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource LcdDim}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </DockPanel>
 
                         <WrapPanel Margin="0,2">
@@ -216,6 +234,9 @@
                         </WrapPanel>
                     </StackPanel>
                 </Border>
+
+                <CheckBox Content="Sticky display: keep the last call shown while scanning" IsChecked="{Binding StickyDisplay}" Margin="0,6,0,0"
+                          ToolTip="Between calls the display keeps the last call (marked SCANNING with its time) instead of the systems the scanner passes. A new call replaces it." />
 
                 <!-- Volume / squelch -->
                 <Grid Margin="0,10,0,0" IsEnabled="{Binding IsConnected}">
@@ -338,6 +359,13 @@
                                 ToolTip="Export every call matching the filter" />
                         <TextBox Width="260" Text="{Binding CallFilter, UpdateSourceTrigger=PropertyChanged, Delay=400}"
                                  ToolTip="Filter by channel, department, system, TGID, unit ID or service" />
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <CheckBox Content="Sticky calls within" IsChecked="{Binding StickyCallLog}" MinWidth="0"
+                                      ToolTip="A new transmission on the same system and talkgroup or channel while the scanner's delay time is still running updates the last line (end, length, max RSSI, unit IDs) and goes on in the same recording. A different talkgroup or channel always starts a new line." />
+                            <TextBox Width="44" Text="{Binding StickyHangSeconds, StringFormat=0.#}" Margin="4,0,0,0" AutomationProperties.Name="Sticky delay time in seconds"
+                                     ToolTip="The scanner's delay time in seconds (the scanner doesn't report it). Default 2." />
+                            <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" Opacity="0.8" />
+                        </StackPanel>
                         <TextBlock Text="{Binding CallLogSummary}" Opacity="0.7" VerticalAlignment="Center" Margin="10,0,0,0" />
                     </DockPanel>
                     <DataGrid ItemsSource="{Binding Calls}" AutoGenerateColumns="False" IsReadOnly="True"

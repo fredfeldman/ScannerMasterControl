@@ -97,6 +97,12 @@ public sealed class AudioController : IAsyncDisposable
 
     public string? EndCall() => _recorder?.End();
 
+    /// <summary>Between the transmissions of a sticky line: keeps the recording open without writing the gap.</summary>
+    public string? PauseCall() => _recorder?.Pause();
+
+    /// <summary>The sticky line continues: goes on writing its recording. False if it was lost (audio restarted).</summary>
+    public bool ResumeCall() => _recorder?.Resume() ?? false;
+
     private async Task RunAsync(Func<IAudioSource> factory, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)

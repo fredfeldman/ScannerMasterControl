@@ -8,6 +8,8 @@ namespace Uniden.Audio;
 /// Writes one WAV file per call. <see cref="Begin"/> on CallStarted, <see cref="End"/> on CallEnded.
 /// A short pre-roll is kept so the start of a transmission isn't lost to the status-push delay.
 /// Files are stored as &lt;root&gt;\yyyy-MM-dd\HHmmss_&lt;channel&gt;[_TG&lt;tgid&gt;].wav.
+/// For the sticky call log, <see cref="Pause"/> and <see cref="Resume"/> leave out the silence between the
+/// transmissions of one conversation, so its line keeps a single file.
 /// </summary>
 public sealed class CallAudioRecorder : IDisposable
 {
@@ -18,6 +20,8 @@ public sealed class CallAudioRecorder : IDisposable
     private int _preRollPos;
     private WaveFileWriter? _writer;
     private string? _path;
+    private bool _paused;
+    private long _bytesSincePause;
 
     public CallAudioRecorder(IAudioSource source, string rootFolder, TimeSpan? preRoll = null)
     {
@@ -45,18 +49,48 @@ public sealed class CallAudioRecorder : IDisposable
 
             _writer = new WaveFileWriter(path, _source.Format);
             _path = path;
-            // Pre-roll: oldest bytes first.
-            if (_preRollFill == _preRoll.Length)
-            {
-                _writer.Write(_preRoll, _preRollPos, _preRoll.Length - _preRollPos);
-                _writer.Write(_preRoll, 0, _preRollPos);
-            }
-            else
-            {
-                _writer.Write(_preRoll, 0, _preRollFill);
-            }
+            WritePreRoll(_preRollFill);
             return path;
         }
+    }
+
+    /// <summary>Stops writing but keeps the file open for <see cref="Resume"/>. Returns its path, or null.</summary>
+    public string? Pause()
+    {
+        lock (_lock)
+        {
+            if (_writer is null) return null;
+            _paused = true;
+            _bytesSincePause = 0;
+            return _path;
+        }
+    }
+
+    /// <summary>
+    /// Goes on writing the paused file, starting with the pre-roll (but nothing written before the pause).
+    /// Returns false when there is no paused file (the source restarted in between).
+    /// </summary>
+    public bool Resume()
+    {
+        lock (_lock)
+        {
+            if (_writer is null || !_paused) return false;
+            _paused = false;
+            WritePreRoll((int)Math.Min(_preRollFill, _bytesSincePause));
+            return true;
+        }
+    }
+
+    /// <summary>Writes the newest <paramref name="count"/> bytes of the pre-roll, oldest first.</summary>
+    private void WritePreRoll(int count)
+    {
+        count -= count % _source.Format.BlockAlign;
+        if (count <= 0 || _writer is null) return;
+        var start = (_preRollPos - count + _preRoll.Length) % _preRoll.Length;
+        if (_preRollFill < _preRoll.Length) start = _preRollFill - count; // not wrapped yet
+        var first = Math.Min(count, _preRoll.Length - start);
+        _writer.Write(_preRoll, start, first);
+        if (count > first) _writer.Write(_preRoll, 0, count - first);
     }
 
     /// <summary>Finishes the open file. Returns its path, or null if nothing was recording.</summary>
@@ -79,7 +113,8 @@ public sealed class CallAudioRecorder : IDisposable
     {
         lock (_lock)
         {
-            if (_writer is not null) _writer.Write(pcm.Span);
+            if (_writer is not null && !_paused) _writer.Write(pcm.Span);
+            else if (_paused) _bytesSincePause += pcm.Length;
             AppendPreRoll(pcm.Span);
         }
     }
@@ -106,6 +141,7 @@ public sealed class CallAudioRecorder : IDisposable
         _writer?.Dispose();
         _writer = null;
         _path = null;
+        _paused = false;
     }
 
     private static string Sanitize(string s)

@@ -3,6 +3,8 @@ using Uniden.Protocol;
 namespace Uniden.Session;
 
 /// <summary>One transmission, as seen through status snapshots.</summary>
+/// <param name="Tone">The CTCSS tone, DCS code or NAC the scanner decoded, if it reported one. Not stored in calls.db;
+/// the sticky call log uses it to tell channels on one frequency apart.</param>
 public sealed record CallRecord(
     DateTimeOffset Start,
     DateTimeOffset? End,
@@ -13,7 +15,8 @@ public sealed record CallRecord(
     string? UnitId,
     string? ServiceType,
     long? FrequencyHz,
-    int? MaxRssi)
+    int? MaxRssi,
+    SubAudio? Tone = null)
 {
     public TimeSpan? Duration => End - Start;
 }
@@ -52,6 +55,8 @@ public sealed class CallTracker
                 // Some scanners (Whistler) show a talkgroup's name before its number.
                 TalkgroupId = string.IsNullOrEmpty(c.TalkgroupId) ? info.TalkgroupId : c.TalkgroupId,
                 MaxRssi = Max(c.MaxRssi, info.Rssi),
+                // An analog channel's tone is often decoded a moment after the carrier.
+                Tone = c.Tone ?? info.DetectedSubAudio,
             };
             if (updated != c)
             {
@@ -65,7 +70,7 @@ public sealed class CallTracker
         _current = new CallRecord(
             info.Received, null,
             info.System?.Name, info.Department?.Name, info.ChannelName,
-            info.TalkgroupId, info.UnitIdValue, info.ServiceType, info.FrequencyHz, info.Rssi);
+            info.TalkgroupId, info.UnitIdValue, info.ServiceType, info.FrequencyHz, info.Rssi, info.DetectedSubAudio);
         CallStarted?.Invoke(_current);
     }
 

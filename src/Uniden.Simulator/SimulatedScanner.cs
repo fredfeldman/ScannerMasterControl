@@ -34,8 +34,10 @@ public sealed record SimList(string Name, bool Monitor, IReadOnlyList<SimSystem>
 
 /// <summary>What the simulated scanner is doing at a moment.</summary>
 /// <param name="Held">The scanner is held on one frequency (QSH, or a radio tuned by the PC) rather than scanning.</param>
+/// <param name="Hang">Between the two key-ups of a voice call: the squelch is closed but the scanner's delay keeps it on the channel.</param>
+/// <param name="KeyedFor">How long the current key-up has been on the air (zero when not receiving).</param>
 public sealed record SimActivity(SimSystem System, SimDepartment Department, SimChannel Channel, bool Receiving, string? UnitId, TimeSpan CallStart, TimeSpan CallLength,
-    bool Held = false);
+    bool Held = false, bool Hang = false, TimeSpan KeyedFor = default);
 
 /// <summary>
 /// A made-up scanner for trying the app without hardware: an SDS100 or SDS200 itself, or the call
@@ -176,6 +178,20 @@ public sealed class SimulatedScanner
 
     private static TimeSpan CallLength(SimChannel c) => c.Aprs ? TimeSpan.FromSeconds(1.5) : TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// When set, a voice call is a short exchange: two key-ups with a gap between them (<see cref="KeyUpGapStart"/>
+    /// to <see cref="KeyUpGapEnd"/>), shorter than a scanner's usual 2 s delay time, so the scanner stays on the
+    /// channel and the sticky call log keeps one line. Off by default: one continuous key-up per call.
+    /// </summary>
+    public bool KeyUpGaps { get; init; }
+
+    public static readonly TimeSpan KeyUpGapStart = TimeSpan.FromSeconds(2.2);
+
+    public static readonly TimeSpan KeyUpGapEnd = TimeSpan.FromSeconds(3.0);
+
+    /// <summary>An analog channel's tone is reported this long after the carrier, as a real scanner decodes it.</summary>
+    public static readonly TimeSpan ToneDecodeTime = TimeSpan.FromSeconds(0.6);
+
     /// <summary>The NAC of every simulated P25 system.</summary>
     public const string SimNac = "NAC 293";
 
@@ -252,10 +268,15 @@ public sealed class SimulatedScanner
             var len = CallLength(ch).Ticks;
             if (pos < len + Idle.Ticks)
             {
-                var receiving = pos < len;
-                // A different (but repeatable) talking unit for each trunked call.
-                var unit = ch.IsTalkgroup ? (7_000_000 + ch.Tgid!.Value * 10 + (int)((round + i) % 7)).ToString(CultureInfo.InvariantCulture) : null;
-                return new SimActivity(sys, dept, ch, receiving, unit, TimeSpan.FromTicks(start), TimeSpan.FromTicks(len));
+                var inCall = pos < len;
+                var gaps = KeyUpGaps && !ch.Aprs;
+                var hang = inCall && gaps && pos >= KeyUpGapStart.Ticks && pos < KeyUpGapEnd.Ticks;
+                var second = gaps && pos >= KeyUpGapEnd.Ticks;
+                var receiving = inCall && !hang;
+                var keyed = receiving ? TimeSpan.FromTicks(second ? pos - KeyUpGapEnd.Ticks : pos) : TimeSpan.Zero;
+                // A different (but repeatable) talking unit for each trunked call; the second key-up is the reply.
+                var unit = ch.IsTalkgroup ? (7_000_000 + ch.Tgid!.Value * 10 + (int)((round + i + (second ? 1 : 0)) % 7)).ToString(CultureInfo.InvariantCulture) : null;
+                return new SimActivity(sys, dept, ch, receiving, unit, TimeSpan.FromTicks(start), TimeSpan.FromTicks(len), Hang: hang, KeyedFor: keyed);
             }
             pos -= len + Idle.Ticks;
             start += len + Idle.Ticks;
@@ -328,6 +349,7 @@ public sealed class SimulatedScanner
         if (a.Held) return HeldStatusXml(a);
         var list = Lists.First(l => l.Monitor);
         var rx = a.Receiving;
+        var shown = rx || a.Hang; // during the delay time the scanner still shows the channel
         var sys = a.System;
         var lines = new List<string>
         {
@@ -335,12 +357,12 @@ public sealed class SimulatedScanner
             $"""<ScannerInfo Mode="{(sys.IsTrunked ? "Trunk Scan" : "Conventional Scan")}" V_Screen="{(sys.IsTrunked ? "trunk_scan" : "conventional_scan")}">""",
             $"""<MonitorList Name="{A(list.Name)}" Index="{list.Index}" ListType="FL" Q_Key="1" N_Tag="None" />""",
             $"""<System Name="{A(sys.Name)}" Index="{sys.Index}" Avoid="Off" SystemType="{(sys.IsTrunked ? "P25 Trunk" : "Conventional")}" Q_Key="0" N_Tag="None" Hold="Off" />""",
-            rx ? $"""<Department Name="{A(a.Department.Name)}" Index="{a.Department.Index}" Avoid="Off" Q_Key="0" Hold="Off" />"""
+            shown ? $"""<Department Name="{A(a.Department.Name)}" Index="{a.Department.Index}" Avoid="Off" Q_Key="0" Hold="Off" />"""
                : """<Department Index="4294967295" Avoid="Off" Q_Key="0" Hold="Off" />""",
         };
         if (sys.IsTrunked)
         {
-            lines.Add(rx
+            lines.Add(shown
                 ? $"""<TGID Name="{A(a.Channel.Name)}" Index="{a.Channel.Index}" Avoid="Off" TGID="TGID:{a.Channel.Tgid}" SetSlot="Slot Any" RecSlot="Slot None" N_Tag="None" Hold="Off" SvcType="{A(a.Channel.Service)}" P_Ch="Off" LVL="0" />"""
                 : """<TGID Index="4294967295" Avoid="Off" TGID="TGID: ---" SetSlot="Slot Any" RecSlot="Slot None" N_Tag="None" Hold="Off" P_Ch="Off" LVL="0" />""");
             lines.Add(rx && a.UnitId is { } uid ? $"""<UnitID U_Id="UID:{uid}" />""" : "<UnitID />");
@@ -349,8 +371,10 @@ public sealed class SimulatedScanner
         }
         else
         {
-            lines.Add(rx
-                ? $"""<ConvFrequency Name="{A(a.Channel.Name)}" Index="{a.Channel.Index}" Avoid="Off" Freq="{Mhz(a.Channel.FrequencyHz)}" Mod="{a.Channel.Modulation}" N_Tag="None" Hold="Off" SvcType="{A(a.Channel.Service)}" P_Ch="Off" SAS="All" SAD="none" LVL="0" IFX="Off" />"""
+            // The tone shows once decoded, a moment after the carrier.
+            var sad = rx && a.KeyedFor >= ToneDecodeTime ? Sad(a.Channel.Tone) : "None";
+            lines.Add(shown
+                ? $"""<ConvFrequency Name="{A(a.Channel.Name)}" Index="{a.Channel.Index}" Avoid="Off" Freq="{Mhz(a.Channel.FrequencyHz)}" Mod="{a.Channel.Modulation}" N_Tag="None" Hold="Off" SvcType="{A(a.Channel.Service)}" P_Ch="Off" SAS="All" SAD="{sad}" LVL="0" IFX="Off" />"""
                 : """<ConvFrequency Index="4294967295" Avoid="Off" />""");
         }
         var t = _clock();
@@ -359,7 +383,7 @@ public sealed class SimulatedScanner
         var p25 = sys.IsTrunked ? (rx ? "PT1" : "Data") : "None";
         lines.Add($"""<Property F="Off" VOL="{_volume}" SQL="{_squelch}" Sig="{sig}" Att="Off" Rec="Off" KeyLock="Off" P25Status="{p25}" Mute="{(rx ? "Unmute" : "Mute")}" Backlight="100" A_Led="Off" Dir="Up" Rssi="{rssi}" />""");
         lines.Add("<ViewDescription>");
-        if (!rx && sys.IsTrunked) lines.Add("""<OverWrite Text="ID Scanning..." />""");
+        if (!shown && sys.IsTrunked) lines.Add("""<OverWrite Text="ID Scanning..." />""");
         lines.Add("</ViewDescription>");
         lines.Add("</ScannerInfo>");
         return string.Join("\r", lines) + "\r";

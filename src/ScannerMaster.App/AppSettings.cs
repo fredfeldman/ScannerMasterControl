@@ -37,6 +37,18 @@ public sealed class ScannerSettings
 
     /// <summary>Decode APRS / 1200-baud packet from this scanner's audio.</summary>
     public bool DecodeAprs { get; set; }
+
+    /// <summary>
+    /// Sticky call log: a transmission on the same system and talkgroup or channel within
+    /// <see cref="StickyHangSeconds"/> of the last one continues its line (and its recording).
+    /// </summary>
+    public bool StickyCallLog { get; set; }
+
+    /// <summary>The scanner's delay time, which the status doesn't report: how long a line stays open after a transmission.</summary>
+    public double StickyHangSeconds { get; set; } = 2;
+
+    /// <summary>Sticky display: keep the last call on the display mirror while scanning, marked "Scanning".</summary>
+    public bool StickyDisplay { get; set; }
 }
 
 /// <summary>Web remote access. Off by default; the access code is generated on first use.</summary>
