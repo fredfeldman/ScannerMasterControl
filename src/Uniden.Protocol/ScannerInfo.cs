@@ -45,6 +45,9 @@ public sealed class ScannerInfo
     public ScannerElement? DualWatch => Get("DualWatch");
     public ScannerElement? Property => Get("Property");
 
+    /// <summary>The frequency held in Quick Search Hold (QSH), and other search modes.</summary>
+    public ScannerElement? SrchFrequency => Get("SrchFrequency");
+
     /// <summary>The current channel: a trunked TGID or a conventional frequency.</summary>
     public ScannerElement? Channel => Tgid ?? ConvFrequency;
 
@@ -62,9 +65,22 @@ public sealed class ScannerInfo
 
     /// <summary>Frequency in Hz from the site (trunked) or conventional channel.</summary>
     public long? FrequencyHz =>
-        UnidenValues.ParseFrequencyHz(SiteFrequency?["Freq"]) ?? UnidenValues.ParseFrequencyHz(ConvFrequency?["Freq"]);
+        UnidenValues.ParseFrequencyHz(SiteFrequency?["Freq"]) ?? UnidenValues.ParseFrequencyHz(ConvFrequency?["Freq"])
+        ?? UnidenValues.ParseFrequencyHz(SrchFrequency?["Freq"]);
 
-    public string? Modulation => Site?["Mod"] ?? ConvFrequency?["Mod"];
+    public string? Modulation => Site?["Mod"] ?? ConvFrequency?["Mod"] ?? SrchFrequency?["Mod"];
+
+    /// <summary>
+    /// The CTCSS tone, DCS code or P25 NAC the scanner detected on the current frequency (the SAD attribute of
+    /// the conventional, search or site frequency), or null when it reports none. The SAD value format is
+    /// documented only as a separate sheet: [verify] against an SDS100/200.
+    /// </summary>
+    public SubAudio? DetectedSubAudio =>
+        SubAudio.Parse(ConvFrequency?["SAD"]) ?? SubAudio.Parse(SrchFrequency?["SAD"]) ?? SubAudio.Parse(SiteFrequency?["SAD"])
+        ?? SubAudio.Parse(Get("CcHitsChannel")?["SAD"]);
+
+    /// <summary>Held on one frequency by Quick Search Hold (or another search hold).</summary>
+    public bool IsSearchHold => Mode?.Contains("Search Hold", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>Audio is open (Property Mute="Unmute"). Start and end of a transmission.</summary>
     public bool IsReceiving => string.Equals(Property?["Mute"], "Unmute", StringComparison.OrdinalIgnoreCase);

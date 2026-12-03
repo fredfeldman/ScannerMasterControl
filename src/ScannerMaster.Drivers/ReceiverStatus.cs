@@ -35,6 +35,9 @@ public sealed record ReceiverStatus
     public int? Squelch { get; init; }
     public bool Hold { get; init; }
 
+    /// <summary>The CTCSS tone, DCS code or P25 NAC the scanner detected, when it reports one.</summary>
+    public Uniden.Protocol.SubAudio? SubAudio { get; init; }
+
     /// <summary>Text lines from the scanner's own display, when it reports them.</summary>
     public IReadOnlyList<string> Lines { get; init; } = [];
 }

@@ -80,4 +80,21 @@ public static class UnidenCommands
         };
         return $"KEY,{code},{m}";
     }
+
+    /// <summary>
+    /// QSH: hold on one frequency in quick search. The BCDx36HP specification gives only "QSH,[FRQ]", which is
+    /// what an SDS gets. The frequency is written as older Uniden models write it, eight digits in 100 Hz units
+    /// ("01544300" = 154.43 MHz) [verify] on an SDS100/200. For the app's bridged scanners a modulation can follow
+    /// in the older QSH field order (QSH,FRQ,RSV,MOD); real SDS scanners never get it.
+    /// </summary>
+    public static string QuickSearchHold(long hz, string? modulation = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hz);
+        var frq = (hz / 100).ToString("D8", CultureInfo.InvariantCulture);
+        return string.IsNullOrWhiteSpace(modulation) ? $"QSH,{frq}" : $"QSH,{frq},,{modulation.Trim().ToUpperInvariant()}";
+    }
+
+    /// <summary>Reads QSH's frequency field (100 Hz units) back to Hz; null if it isn't one.</summary>
+    public static long? ParseQuickSearchFrequency(string field) =>
+        field.Trim() is { Length: >= 5 and <= 9 } f && f.All(char.IsAsciiDigit) ? long.Parse(f, CultureInfo.InvariantCulture) * 100 : null;
 }

@@ -73,6 +73,10 @@ public sealed class SignalFinderSettings
     public string HackRfSerial { get; set; } = "";
     public string BladeRfSerial { get; set; } = "";
     public List<long> IgnoredHz { get; set; } = [];
+
+    /// <summary>The scanner last used for Listen on scanner (by name).</summary>
+    public string ListenScanner { get; set; } = "";
+    public int ListenSeconds { get; set; } = 20;
 }
 
 public sealed class AppSettings

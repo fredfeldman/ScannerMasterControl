@@ -10,6 +10,8 @@ using ScannerMaster.Core;
 using ScannerMaster.Sdr;
 using ScannerMaster.Sdr.BladeRf;
 using ScannerMaster.Sdr.HackRf;
+using Uniden.Protocol;
+using Uniden.Session;
 using Uniden.Simulator;
 
 namespace ScannerMaster.App.ViewModels;
@@ -57,6 +59,27 @@ public sealed partial class CandidateRow : ObservableObject
     public string Hint => Info.Hint;
     public string Status => Info.Status.ToString();
     public bool IsOn => Info.IsOn;
+
+    /// <summary>CTCSS tone, DCS code or NAC, from a scanner (Listen on scanner) or typed in; goes into the list with the signal.</summary>
+    [ObservableProperty] private string _tone = "";
+
+    partial void OnToneChanged(string value)
+    {
+        var normal = FrequencyEntry.NormalizeTone(value);
+        if (normal != value) Tone = normal;
+    }
+
+    /// <summary>What the scanner reported when it listened (Listen on scanner).</summary>
+    [ObservableProperty] private string _heard = "";
+
+    /// <summary>The scanner decoded digital (P25) on it.</summary>
+    public bool Digital { get; set; }
+
+    /// <summary>A scanner has listened to it, so its recorded calls are linked to it.</summary>
+    public bool Listened { get; set; }
+
+    /// <summary>The latest recording of a call on it, made while the scanner was held there.</summary>
+    [ObservableProperty] private string? _clipPath;
 }
 
 /// <summary>
@@ -88,6 +111,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _thresholdDb = _s.ThresholdDb;
         _toolsFolder = _s.ToolsFolder;
         _csvFile = _s.CsvFile;
+        _listenSeconds = _s.ListenSeconds is >= 3 and <= 300 ? _s.ListenSeconds : 20;
         ResetDevices();
         _preset = Presets.FirstOrDefault(p => p.StartHz == (long)Math.Round(_startMHz * 1e6) && p.StopHz == (long)Math.Round(_stopMHz * 1e6));
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshCandidates(), Dispatcher.CurrentDispatcher);
@@ -234,6 +258,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         AddTargets.Add(NewListChoice);
         foreach (var l in _main.FrequencyLists.Lists) AddTargets.Add(l);
         AddTarget = current is not null && AddTargets.Contains(current) ? current : NewListChoice;
+        if (ListenScanner is null || !Scanners.Contains(ListenScanner))
+            ListenScanner = Scanners.FirstOrDefault(s => s.Name == _s.ListenScanner) ?? Scanners.FirstOrDefault(s => s.IsConnected) ?? Scanners.FirstOrDefault();
         _known = _main.FrequencyLists.KnownFrequencies();
     }
 
@@ -436,10 +462,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             Name = string.IsNullOrWhiteSpace(r.Name) ? r.Info.SuggestedName : r.Name.Trim(),
             Kind = EntryKind.Conventional,
             FrequencyHz = r.ChannelHz,
-            Modulation = r.Modulation,
+            // Digital conventional: let the scanner detect it.
+            Modulation = r.Digital ? "AUTO" : r.Modulation,
             Service = r.Info.Service,
+            Tone = r.Tone,
             Notes = $"Found {r.Info.FirstSeen:yyyy-MM-dd HH:mm}; {r.Info.PeakDb:0} dB peak, {r.Info.SnrDb:0} dB SNR, " +
-                    $"{r.Info.BandwidthHz / 1000:0.#} kHz wide, {r.Info.Duty:P0} busy" + (r.Hint.Length > 0 ? $"; {r.Hint}" : ""),
+                    $"{r.Info.BandwidthHz / 1000:0.#} kHz wide, {r.Info.Duty:P0} busy" + (r.Hint.Length > 0 ? $"; {r.Hint}" : "") +
+                    (r.Heard.Length > 0 ? $"; scanner: {r.Heard}" : ""),
         }).ToList();
         var target = AddTarget as SavedList;
         var list = _main.FrequencyLists.AddEntries(target, $"Signal finder {DateTime.Now:yyyy-MM-dd HH-mm}", entries);
@@ -498,7 +527,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         try
         {
             using var w = new StreamWriter(dlg.FileName);
-            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,First seen,Last seen,Band,Service,Modulation,Name,Hint,Status");
+            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,First seen,Last seen,Band,Service,Modulation,Name,Hint,Status,Tone,Scanner heard");
             foreach (var r in _all)
             {
                 var c = r.Info;
@@ -509,7 +538,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                     c.SnrDb.ToString("0.0", CultureInfo.InvariantCulture), c.Hits.ToString(CultureInfo.InvariantCulture),
                     (c.Duty * 100).ToString("0", CultureInfo.InvariantCulture), c.OnTime.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
                     c.FirstSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), c.LastSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, c.Status.ToString(),
+                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, c.Status.ToString(), r.Tone, r.Heard,
                 ];
                 w.WriteLine(string.Join(",", cells.Select(Csv)));
             }
@@ -540,8 +569,125 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     [RelayCommand]
     private void ShowLists() => _main.SelectedTab = _main.FrequencyLists;
 
+    // ------------------------------------------------------------------ listen on scanner
+
+    /// <summary>The scanners the user has set up (only connected ones can listen).</summary>
+    public ObservableCollection<ScannerViewModel> Scanners => _main.Scanners;
+
+    [ObservableProperty] private ScannerViewModel? _listenScanner;
+
+    [ObservableProperty] private int _listenSeconds;
+
+    partial void OnListenSecondsChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 3, 300);
+        if (clamped != value)
+        {
+            ListenSeconds = clamped;
+            return;
+        }
+        _s.ListenSeconds = value;
+        _app.Save();
+    }
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(StopListeningCommand))] private bool _isListening;
+
+    private CancellationTokenSource? _listenCts;
+    private readonly HashSet<ScannerViewModel> _watched = [];
+
+    /// <summary>
+    /// Tunes a connected scanner to the selected signal (QSH) and fills in what it hears there: the tone,
+    /// DCS code or NAC, digital or not, and a recording if the scanner records calls.
+    /// </summary>
+    [RelayCommand]
+    private async Task ListenOnScannerAsync(System.Collections.IList? selected)
+    {
+        var row = Rows(selected).FirstOrDefault() ?? SelectedCandidate;
+        if (row is null)
+        {
+            Status = "Select a found signal to listen to.";
+            return;
+        }
+        var scanner = ListenScanner is { IsConnected: true } chosen ? chosen : Scanners.FirstOrDefault(s => s.IsConnected);
+        if (scanner is null)
+        {
+            Status = "Connect a scanner first (on its tab). Listen on scanner holds it on the selected signal and reads the tone or NAC.";
+            return;
+        }
+        ListenScanner = scanner;
+        _s.ListenScanner = scanner.Name;
+        _app.Save();
+        if (_watched.Add(scanner)) scanner.CallLogged += OnCallLogged;
+
+        using var cts = new CancellationTokenSource();
+        _listenCts = cts;
+        IsListening = true;
+        row.Listened = true;
+        row.Heard = "Listening…";
+        Status = $"{scanner.Name}: listening on {row.Frequency} MHz for up to {ListenSeconds} s…";
+        var progress = new Progress<ListenResult>(r => { if (IsListening) row.Heard = "Listening… " + r.Summary; });
+        try
+        {
+            var result = await scanner.ListenAsync(row.ChannelHz, row.Modulation, TimeSpan.FromSeconds(ListenSeconds), progress, cts.Token);
+            if (result.SubAudio is { } sub) row.Tone = sub.ToString();
+            row.Digital = result.Digital;
+            row.Heard = result.Summary;
+            Status = $"{scanner.Name} on {row.Frequency} MHz: {result.Summary}. The scanner stays there until you set it scanning again.";
+        }
+        catch (OperationCanceledException)
+        {
+            row.Heard = "Stopped";
+            Status = $"Stopped listening. {scanner.Name} is still held on {row.Frequency} MHz.";
+        }
+        catch (ScannerCommandException)
+        {
+            row.Heard = "";
+            Status = $"{scanner.Name} can't be tuned from the PC (it refused QSH), so it can't listen for the signal finder.";
+        }
+        catch (Exception ex) when (ex is TimeoutException or ScannerNotConnectedException or IOException or FormatException)
+        {
+            row.Heard = "";
+            Status = $"Listen on scanner failed: {ex.Message}";
+        }
+        finally
+        {
+            _listenCts = null;
+            IsListening = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(IsListening))]
+    private void StopListening() => _listenCts?.Cancel();
+
+    /// <summary>A call recorded while a scanner was held on a found signal becomes that signal's clip.</summary>
+    private void OnCallLogged(ScannerViewModel scanner, CallRecord call, string? path, long id)
+    {
+        if (path is null || call.FrequencyHz is not { } hz) return;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            var row = _all.FirstOrDefault(r => r.Listened && Math.Abs(r.ChannelHz - hz) <= 3_000);
+            if (row is null) return;
+            row.ClipPath = path;
+            PlayClipCommand.NotifyCanExecuteChanged();
+        });
+    }
+
+    partial void OnSelectedCandidateChanged(CandidateRow? value) => PlayClipCommand.NotifyCanExecuteChanged();
+
+    private static bool CanPlayClip(CandidateRow? row) => row?.ClipPath is { } p && File.Exists(p);
+
+    [RelayCommand(CanExecute = nameof(CanPlayClip))]
+    private void PlayClip(CandidateRow? row)
+    {
+        if (row?.ClipPath is not { } path || !File.Exists(path)) return;
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { Status = $"Can't play {path}: {ex.Message}"; }
+    }
+
     public void Dispose()
     {
+        foreach (var s in _watched) s.CallLogged -= OnCallLogged;
+        _listenCts?.Cancel();
         _refresh.Stop();
         _cts?.Cancel();
         _cts?.Dispose();

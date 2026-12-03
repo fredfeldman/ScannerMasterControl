@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Uniden.Transport\Uniden.Transport.csproj" />
+    <ProjectReference Include="..\Uniden.Protocol\Uniden.Protocol.csproj" />
   </ItemGroup>
 
 </Project>

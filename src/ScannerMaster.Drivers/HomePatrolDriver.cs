@@ -1,3 +1,4 @@
+using Uniden.Protocol;
 using System.Globalization;
 using Uniden.Transport;
 
@@ -89,6 +90,9 @@ public sealed class HomePatrolDriver : IReceiverDriver
             Service = F(7),
             Receiving = open,
             SignalBars = open ? signal ?? 3 : 0,
+            // Tone and NAC formats in RMT STATUS are [verify]: "156.7"/"C156.7"/"D023" and "293" are expected.
+            SubAudio = SubAudio.Parse(F(5)) ?? (F(6) is { } nac && nac.ToUpperInvariant() is not ("NONE" or "0" or "-")
+                ? SubAudio.Parse("NAC " + nac) : null),
             Lines = new[] { F(8), F(9), F(10), F(2) }.Where(l => l is not null).Select(l => l!).ToArray(),
         };
     }

@@ -190,6 +190,15 @@ public sealed class RigctlDriver : IReceiverDriver
 
     public Task<bool> KeyAsync(string key, string mode, CancellationToken ct) => Task.FromResult(false);
 
+    /// <summary>F sets the frequency and M the mode (FM for NFM; passband 0 keeps the default).</summary>
+    public async Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct)
+    {
+        if (!await SetAsync(WithVfo($"F {hz}"), ct).ConfigureAwait(false)) return false;
+        var mode = modulation?.ToUpperInvariant() switch { "AM" => "AM", "FM" or "NFM" => "FM", "WFM" => "WFM", _ => null };
+        if (mode is not null) await SetAsync(WithVfo($"M {mode} 0"), ct).ConfigureAwait(false);
+        return true;
+    }
+
     public async ValueTask DisposeAsync()
     {
         try

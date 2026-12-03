@@ -37,4 +37,11 @@ public interface IReceiverDriver : IAsyncDisposable
     /// "&lt;" "&gt;" knob…) and mode "P" press or "L" long press. Returns false for a key it doesn't have.
     /// </summary>
     Task<bool> KeyAsync(string key, string mode, CancellationToken ct);
+
+    /// <summary>
+    /// Stops scanning and stays on <paramref name="hz"/> (the signal finder's "Listen on scanner"), in
+    /// <paramref name="modulation"/> (AM, NFM, FM, WFM) when given and the scanner can set it. Returns false if
+    /// the scanner can't be tuned from the PC.
+    /// </summary>
+    Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct) => Task.FromResult(false);
 }

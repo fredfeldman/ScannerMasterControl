@@ -221,6 +221,18 @@ public sealed class AorDriver : IReceiverDriver
         _ => false,
     };
 
+    /// <summary>
+    /// RF sets the VFO frequency: in MHz with a decimal point on the AR-DV1 (as it reports it), in Hz (10 digits)
+    /// on the others, as hamlib does. The mode is left alone (each model numbers modes differently). [verify]
+    /// </summary>
+    public async Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct)
+    {
+        var rf = _dialect == Dialect.ArDv1
+            ? "RF" + (hz / 1e6).ToString("0000.00000", CultureInfo.InvariantCulture)
+            : "RF" + hz.ToString("D10", CultureInfo.InvariantCulture);
+        return await QueryAsync(rf, ct).ConfigureAwait(false) is not null;
+    }
+
     public async ValueTask DisposeAsync()
     {
         // Give the front panel back.

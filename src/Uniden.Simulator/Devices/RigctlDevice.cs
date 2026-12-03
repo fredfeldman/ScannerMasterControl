@@ -46,6 +46,9 @@ public sealed class RigctlDevice(SimulatedScanner scanner) : DeviceTransport(sca
             case "_" when Kind == "Gqrx": return "Gqrx 2.17.5\n";
             case "_" when Kind == "rigctld": return "Simulated radio\n";
             case "f": return $"{hz}\n";
+            case "F" when p.Length > 1 && long.TryParse(p[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var setHz):
+                return Set(() => Scanner.Hold(setHz));
+            case "M" when p.Length > 1: return Set(() => { });
             case "m": return $"{mode}\n{(mode == "AM" ? 10000 : 12500)}\n";
         }
         if (Kind == "SDR++") return error;

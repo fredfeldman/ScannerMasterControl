@@ -26,7 +26,7 @@ public sealed class SimulatedSpectrumSource(SimulatedScanner scanner, int seed =
     public static long BirdieHz(SweepSettings s) => (s.StartHz + s.StopHz) / 2 / 100_000 * 100_000 + 37_500;
 
     /// <summary>The voice channel a talkgroup call uses: 50, 100 or 150 kHz above the system's control channel.</summary>
-    public static long VoiceHz(SimSystem system, SimChannel channel) => system.SiteFrequencyHz + 50_000 * (1 + (channel.Tgid ?? 0) % 3);
+    public static long VoiceHz(SimSystem system, SimChannel channel) => SimulatedScanner.VoiceHz(system, channel);
 
     /// <summary>Where the call that's on now is heard, if any.</summary>
     public static (long Hz, double WidthHz)? ActiveSignal(SimActivity a)
@@ -53,7 +53,7 @@ public sealed class SimulatedSpectrumSource(SimulatedScanner scanner, int seed =
         var signals = new List<(long Hz, double Width, float Level)>();
         foreach (var system in scanner.Lists.Where(l => l.Monitor).SelectMany(l => l.Systems).Where(x => x.IsTrunked).DistinctBy(x => x.SiteFrequencyHz))
             signals.Add((system.SiteFrequencyHz, 9_000, -62f));
-        if (ActiveSignal(scanner.Now()) is { } active) signals.Add((active.Hz, active.WidthHz, -68f + _random.Next(0, 12)));
+        if (ActiveSignal(scanner.OnAir()) is { } active) signals.Add((active.Hz, active.WidthHz, -68f + _random.Next(0, 12)));
         signals.AddRange(BroadcastHz.Select(f => (f, 180_000.0, -45f)));
         signals.Add((BirdieHz(s), 2_000, -80f));
 

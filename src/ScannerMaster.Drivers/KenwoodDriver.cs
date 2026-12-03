@@ -265,6 +265,20 @@ public sealed class KenwoodDriver : IReceiverDriver
         return true;
     }
 
+    /// <summary>
+    /// TS series: FA (11 digits, Hz) and MD (4 FM, 5 AM), then FA is read back to check. The TH handhelds set
+    /// frequencies only through a long FO record, which isn't attempted, so they can't be tuned from here.
+    /// </summary>
+    public async Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct)
+    {
+        if (_dialect != Dialect.Ts) return false;
+        await _cat.SendAsync($"FA{hz:D11}", ct).ConfigureAwait(false);
+        var mode = modulation?.ToUpperInvariant() switch { "AM" => "5", "FM" or "NFM" or "WFM" => "4", _ => null };
+        if (mode is not null && _model != "TS-990S") await _cat.SendAsync("MD" + mode, ct).ConfigureAwait(false);
+        var fa = await TsAsync("FA", ct).ConfigureAwait(false);
+        return fa is { Length: > 2 } && long.TryParse(fa[2..], NumberStyles.None, CultureInfo.InvariantCulture, out var now) && now == hz;
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_dialect == Dialect.Ts) await _cat.RestoreAsync(_savedAi).ConfigureAwait(false);

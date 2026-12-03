@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Uniden.Protocol;
 
 namespace Uniden.Simulator.Devices;
 
@@ -54,7 +55,11 @@ public sealed class UnidenLegacyDevice(SimulatedScanner scanner) : DeviceTranspo
             case "SQL" when arg is { } q:
                 Scanner.SetSquelch(Scale(q, MaxLevel, 19)); return "SQL,OK";
             case "SQL": return $"SQL,{Scale(Scanner.Squelch, 19, MaxLevel)}";
-            case "KEY" when p.Length >= 2 && !_programMode: return "KEY,OK";
+            case "KEY" when p.Length >= 2 && !_programMode: Scanner.Key(p[1]); return "KEY,OK";
+            case "QSH" when p.Length >= 2 && !_programMode && Scanner.Info.Trunking && UnidenCommands.ParseQuickSearchFrequency(p[1]) is { } hz:
+                // The trunking models have quick search; the BC125AT class answers ERR.
+                Scanner.Hold(hz, p.Length > 3 ? p[3] : null);
+                return "QSH,OK";
             case "KEY": return "KEY,NG";
             default: return "ERR";
         }
@@ -67,10 +72,14 @@ public sealed class UnidenLegacyDevice(SimulatedScanner scanner) : DeviceTranspo
     /// <summary>GLG,FRQ/TGID,MOD,ATT,CTCSS/DCS,NAME1,NAME2,NAME3,SQL,MUT,SYS_TAG,CHAN_TAG,P25NAC; all blank while scanning.</summary>
     private static string Glg(SimActivity a)
     {
-        if (!a.Receiving) return "GLG,,,,,,,,,,,,";
+        // While held the frequency stays on show; the tone is decoded only while the squelch is open.
+        if (!a.Receiving && !a.Held) return "GLG,,,,,,,,,,,,";
         var first = a.Channel.IsTalkgroup ? a.Channel.Tgid!.Value.ToString(CultureInfo.InvariantCulture) : Freq(a);
         var mod = a.Channel.IsTalkgroup ? "FM" : a.Channel.Modulation;
-        return $"GLG,{first},{mod},0,0,{a.System.Name},{a.Department.Name},{a.Channel.Name},1,0,NONE,NONE,{(a.Channel.IsTalkgroup ? "293" : "NONE")}";
+        var tone = a.Receiving || a.Channel.Digital ? SubAudio.Parse(a.Channel.Tone) : null;
+        var code = tone?.UnidenCode ?? 0;
+        var nac = a.Channel.IsTalkgroup ? "293" : tone is { Kind: SubAudioKind.Nac } n ? n.Value.ToString("X3", CultureInfo.InvariantCulture) : "NONE";
+        return $"GLG,{first},{mod},0,{code},{a.System.Name},{a.Department.Name},{a.Channel.Name},{(a.Receiving ? 1 : 0)},0,NONE,NONE,{nac}";
     }
 
     /// <summary>STS,DSP_FORM,(line,mode)×4,SQL,MUT,BAT,WAT,SIG_LVL,BK_COLOR,BK_DIMMER.</summary>

@@ -36,12 +36,16 @@ public static class StatusXml
                 : $"""<TGID Index="{NoIndex}" Avoid="Off" TGID="TGID: ---" />""");
             lines.Add(rx && s.UnitId is { } uid ? $"""<UnitID U_Id="UID:{A(uid)}" />""" : "<UnitID />");
             lines.Add($"""<Site Name="{A(s.System ?? "Site")}" Index="1" Avoid="Off" Q_Key="None" Hold="Off" Mod="{A(s.Modulation ?? "NFM")}" />""");
-            if (s.FrequencyHz is { } siteHz) lines.Add($"""<SiteFrequency Freq="{Mhz(siteHz)}" />""");
+            if (s.FrequencyHz is { } siteHz)
+                lines.Add(s.SubAudio is { } nac
+                    ? $"""<SiteFrequency Freq="{Mhz(siteHz)}" SAD="{nac}" />"""
+                    : $"""<SiteFrequency Freq="{Mhz(siteHz)}" />""");
         }
         else if (channel is not null && (rx || s.FrequencyHz is not null))
         {
             var freq = s.FrequencyHz is { } f ? $""" Freq="{Mhz(f)}" """ : " ";
-            lines.Add($"""<ConvFrequency Name="{A(channel)}" Index="{Index(channel)}" Avoid="Off"{freq}Mod="{A(s.Modulation ?? "")}" N_Tag="None" Hold="{hold}" SvcType="{A(s.Service ?? "")}" />""");
+            var sad = s.SubAudio is { } sub ? $""" SAD="{sub}" """ : " ";
+            lines.Add($"""<ConvFrequency Name="{A(channel)}" Index="{Index(channel)}" Avoid="Off"{freq}Mod="{A(s.Modulation ?? "")}" N_Tag="None" Hold="{hold}" SvcType="{A(s.Service ?? "")}"{sad}/>""");
         }
         else
         {

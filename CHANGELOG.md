@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: identify with a scanner
+- **Listen on scanner:** select a found signal, pick a connected scanner under **Identify with**, and press **Listen on scanner**. The scanner stops scanning and holds on that frequency (quick search hold on Uniden scanners; the radio's own tune command on the others). For up to the set time (20 s by default) the app reads what the scanner reports: whether the squelch opens and for how long, the CTCSS tone, DCS code or P25 NAC, whether it's digital, the mode and the signal strength. It stops early once the same tone has been seen a few times. The scanner stays on the frequency afterwards so you can keep listening; set it scanning again when you're done.
+- The result fills the signal's **Tone** and **Scanner heard** columns. **Tone** can also be typed in. If the scanner records calls, the recording of a call on that frequency is linked, and **Play clip** plays it.
+- **Add to list** carries the tone into the frequency list, and digital signals go in with AUTO modulation so the scanner detects them. **Export CSV…** includes Tone and Scanner heard.
+- Frequency lists have a new **Tone** column ("CTCSS 156.7", "DCS 023", "NAC 293"), saved in the list files and the CSV. CSV import reads tones from RadioReference exports ("156.7 PL", "023 DPL", "293 NAC") and from CHIRP's tone columns. Writing to the SD card still leaves the tone off (that's the next step).
+- Which scanners can be tuned: SDS100/150/200 and BCD436HP/536HP, older Uniden models with quick search (BCD996XT/P2, BCD396XT, BCD325P2…), Icom CI-V, AOR, Kenwood TS, Yaesu CAT, FT-817/857/897, and rigctld, gqrx and SDR++. Tones and NACs are read back from Uniden scanners; the others report frequency, mode and signal. HomePatrol-1, Whistler, GRE/PSR, Alinco, VR-5000 and the Kenwood TH handhelds can't be tuned from the PC.
+- Not yet tried on real scanners. The SDS's QSH frequency format and the way it reports a detected tone are taken from Uniden's BCDx36HP specification and the older models; the tests run against the simulated scanners, which now hold on a frequency and carry tones on their channels.
+
 ## 1.10.0 (2026-12-03)
 
 ### Signal finder: bladeRF

@@ -56,6 +56,8 @@ public sealed class IcomDevice : DeviceTransport
             [0x0E, 0x00] => Set(() => Scanning = false),
             [0x0E, 0x01] => Set(() => Scanning = true),
             [0x19, 0x00] => [0x19, 0x00, Address],
+            [0x05, .. var digits] when digits.Length == 5 => Set(() => Scanner.Hold(FromBcd(digits))),
+            [0x06, ..] => [0xFB],
             _ => [0xFA],
         };
     }
@@ -77,6 +79,17 @@ public sealed class IcomDevice : DeviceTransport
             hz /= 100;
         }
         return bytes;
+    }
+
+    private static long FromBcd(byte[] littleEndian)
+    {
+        long value = 0, scale = 1;
+        foreach (var b in littleEndian)
+        {
+            value += ((b & 0x0F) + (b >> 4) * 10) * scale;
+            scale *= 100;
+        }
+        return value;
     }
 
     private static byte[] LevelBcd(int value)

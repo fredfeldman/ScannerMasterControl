@@ -119,6 +119,16 @@ public sealed class YaesuCatDriver : IReceiverDriver
         return true;
     }
 
+    /// <summary>FA (9 digits, Hz) and MD0 (4 FM, 5 AM), then FA is read back to check.</summary>
+    public async Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct)
+    {
+        await _cat.SendAsync($"FA{hz:D9}", ct).ConfigureAwait(false);
+        var mode = modulation?.ToUpperInvariant() switch { "AM" => "5", "FM" or "NFM" or "WFM" => "4", _ => null };
+        if (mode is not null) await _cat.SendAsync("MD0" + mode, ct).ConfigureAwait(false);
+        var fa = await _cat.QueryAsync("FA", ct).ConfigureAwait(false);
+        return fa is { Length: > 2 } && long.TryParse(fa[2..], NumberStyles.None, CultureInfo.InvariantCulture, out var now) && now == hz;
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _cat.RestoreAsync(_savedAi).ConfigureAwait(false);

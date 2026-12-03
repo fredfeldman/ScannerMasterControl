@@ -114,6 +114,26 @@
                         <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="6,0,0,0" />
                     </WrapPanel>
                 </DockPanel>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <TextBlock Text="Identify with" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox Width="170" ItemsSource="{Binding Scanners}" SelectedItem="{Binding ListenScanner}" AutomationProperties.Name="Scanner to listen with"
+                              ToolTip="A connected scanner. It is tuned to the selected signal and reports the tone, DCS code or NAC it hears">
+                        <!-- Explicit: the app's implicit template for a scanner is its whole tab. -->
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="for" VerticalAlignment="Center" Margin="8,0,6,0" />
+                    <TextBox Width="40" Text="{Binding ListenSeconds, UpdateSourceTrigger=LostFocus}" VerticalContentAlignment="Center" AutomationProperties.Name="Listen seconds" />
+                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    <Button Content="Listen on scanner" Command="{Binding ListenOnScannerCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="8,0,0,0"
+                            ToolTip="Hold the scanner on the selected signal (quick search hold) and fill in its tone or NAC and whether it's digital. The scanner stays there afterwards until you set it scanning again." />
+                    <Button Content="Stop" Command="{Binding StopListeningCommand}" Margin="6,0,0,0" />
+                    <Button Content="Play clip" Command="{Binding PlayClipCommand}" CommandParameter="{Binding SelectedCandidate}" Margin="6,0,0,0"
+                            ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
+                </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" />
                 <DataGrid x:Name="CandidatesGrid" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}"
                           AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
@@ -144,6 +164,7 @@
                         <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="70" IsReadOnly="True" />
                         <DataGridTextColumn Header="Band" Binding="{Binding Band, Mode=OneWay}" Width="100" IsReadOnly="True" />
                         <DataGridTextColumn Header="Mode" Binding="{Binding Modulation, Mode=OneWay}" Width="62" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Tone" Binding="{Binding Tone}" Width="100" />
                         <DataGridTextColumn Header="Width" Binding="{Binding Bandwidth, Mode=OneWay}" Width="70" IsReadOnly="True" />
                         <DataGridTextColumn Header="Peak dB" Binding="{Binding Peak, Mode=OneWay}" Width="76" IsReadOnly="True" />
                         <DataGridTextColumn Header="SNR" Binding="{Binding Snr, Mode=OneWay}" Width="52" IsReadOnly="True" />
@@ -152,6 +173,7 @@
                         <DataGridTextColumn Header="On time" Binding="{Binding OnTime, Mode=OneWay}" Width="76" IsReadOnly="True" />
                         <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeen, Mode=OneWay}" Width="86" IsReadOnly="True" />
                         <DataGridTextColumn Header="Offset" Binding="{Binding Offset, Mode=OneWay}" Width="70" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Scanner heard" Binding="{Binding Heard, Mode=OneWay}" Width="270" IsReadOnly="True" />
                         <DataGridTextColumn Header="Hint" Binding="{Binding Hint, Mode=OneWay}" Width="*" IsReadOnly="True" />
                     </DataGrid.Columns>
                 </DataGrid>

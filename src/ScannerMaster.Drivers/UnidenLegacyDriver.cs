@@ -1,3 +1,4 @@
+using Uniden.Protocol;
 using System.Globalization;
 using Uniden.Transport;
 
@@ -91,6 +92,7 @@ public sealed class UnidenLegacyDriver : IReceiverDriver
             FrequencyHz = frequency,
             Tgid = tgid,
             Modulation = Blank(F(1)),
+            SubAudio = SubAudioOf(F(3), F(11)),
             Receiving = receiving,
             SignalBars = bars ?? (receiving ? 3 : 0),
             Lines = lines,
@@ -110,6 +112,27 @@ public sealed class UnidenLegacyDriver : IReceiverDriver
     }
 
     private static string? Blank(string s) => s.Length == 0 ? null : s;
+
+    /// <summary>GLG's CTCSS/DCS field is Uniden's tone code (64-113 CTCSS, 128-231 DCS); P25NAC is hex or "NONE".</summary>
+    public static SubAudio? SubAudioOf(string toneCode, string nac)
+    {
+        if (int.TryParse(toneCode, NumberStyles.None, CultureInfo.InvariantCulture, out var code) && SubAudio.FromUnidenCode(code) is { } tone) return tone;
+        return nac.Length > 0 && !nac.Equals("NONE", StringComparison.OrdinalIgnoreCase)
+               && int.TryParse(nac, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n)
+            ? SubAudio.Nac(n) : null;
+    }
+
+    /// <summary>
+    /// QSH holds on a frequency (BCD996XT, BCD396XT, BCD325P2…). The modulation goes in the third field, as
+    /// in those models' QSH,FRQ,RSV,MOD,…; if that's refused the bare form is tried. Models without quick
+    /// search (BC125AT) answer ERR, so this returns false. [verify] on hardware.
+    /// </summary>
+    public async Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct)
+    {
+        var frq = (hz / 100).ToString("D8", CultureInfo.InvariantCulture);
+        if (modulation is { Length: > 0 } && await QueryAsync($"QSH,{frq},,{modulation}", ct).ConfigureAwait(false) is not null) return true;
+        return await QueryAsync($"QSH,{frq}", ct).ConfigureAwait(false) is not null;
+    }
 
     private async Task<string[]?> LevelQueryAsync(string command, CancellationToken ct)
     {

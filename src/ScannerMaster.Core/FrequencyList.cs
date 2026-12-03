@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Uniden.Protocol;
 
 namespace ScannerMaster.Core;
 
@@ -36,6 +37,22 @@ public sealed class FrequencyEntry
     public bool Avoid { get; set; }
     public string Notes { get; set; } = "";
 
+    private string _tone = "";
+
+    /// <summary>
+    /// CTCSS tone, DCS code or P25 NAC ("CTCSS 156.7", "DCS 023", "NAC 293"); empty for none. Anything
+    /// <see cref="SubAudio.Parse"/> understands is stored in that form; other text is kept as typed.
+    /// </summary>
+    public string Tone
+    {
+        get => _tone;
+        set => _tone = NormalizeTone(value);
+    }
+
+    public static string NormalizeTone(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? "" : SubAudio.Parse(text) is { } s ? s.ToString()
+        : text.Trim().ToUpperInvariant() is "NONE" or "OFF" or "CSQ" or "0" ? "" : text.Trim();
+
     [JsonIgnore]
     public string FrequencyMHz
     {
@@ -53,7 +70,7 @@ public sealed class FrequencyEntry
 public sealed class FrequencyList
 {
     public const string JsonExtension = ".smclist.json";
-    public const string CsvHeader = "System,Department,Name,Type,Frequency MHz,TGID,Modulation,Service,Avoid,Notes";
+    public const string CsvHeader = "System,Department,Name,Type,Frequency MHz,TGID,Modulation,Service,Avoid,Notes,Tone";
 
     public string Name { get; set; } = "New list";
     public string Description { get; set; } = "";
@@ -103,14 +120,15 @@ public sealed class FrequencyList
                 CsvExport.Field(e.System), CsvExport.Field(e.Department), CsvExport.Field(e.Name),
                 e.Kind == EntryKind.Talkgroup ? "Talkgroup" : "Conventional",
                 e.FrequencyMHz, CsvExport.Field(e.Tgid), CsvExport.Field(e.Modulation), CsvExport.Field(e.Service),
-                e.Avoid ? "Yes" : "", CsvExport.Field(e.Notes)));
+                e.Avoid ? "Yes" : "", CsvExport.Field(e.Notes), CsvExport.Field(e.Tone)));
         }
     }
 
     /// <summary>
     /// Reads CSV. Columns are matched by header name (case-insensitive, any order, extra columns ignored).
     /// The minimum is a frequency column: "Frequency"/"Frequency MHz"/"Freq". Header aliases cover common
-    /// exports (RadioReference: "Alpha Tag", "Description", "Mode", "Tag"; CHIRP: "Name", "Frequency", "Mode").
+    /// exports (RadioReference: "Alpha Tag", "Description", "Mode", "Tag", "Tone"; CHIRP: "Name", "Frequency", "Mode",
+    /// and its tone columns "Tone" (the tone mode), "rToneFreq", "cToneFreq" and "DtcsCode").
     /// Unparseable rows are skipped and reported in <paramref name="warnings"/>.
     /// </summary>
     public static FrequencyList LoadCsv(string path, out List<string> warnings)
@@ -152,6 +170,12 @@ public sealed class FrequencyList
         var cSvc = Col("service", "tag", "service type");
         var cAvoid = Col("avoid");
         var cNotes = Col("notes", "comment", "comments");
+        // CHIRP's "Tone" column is the tone mode (Tone, TSQL, DTCS); elsewhere it holds the tone itself.
+        var cChirpCtcss = Col("ctonefreq");
+        var cChirpRtone = Col("rtonefreq");
+        var cChirpDcs = Col("dtcscode");
+        var chirp = cChirpCtcss >= 0 || cChirpDcs >= 0;
+        var cTone = Col("tone", "ctcss/dcs", "ctcss", "pl tone", "squelch tone", "sub-audio", "subaudio", "nac");
 
         string Cell(List<string> row, int col) => col >= 0 && col < row.Count ? row[col].Trim() : "";
 
@@ -170,6 +194,15 @@ public sealed class FrequencyList
                 Service = Cell(row, cSvc),
                 Avoid = Cell(row, cAvoid).ToLowerInvariant() is "yes" or "y" or "true" or "1" or "on",
                 Notes = cName >= 0 && cDesc >= 0 ? Cell(row, cDesc) : Cell(row, cNotes),
+                Tone = chirp
+                    ? Cell(row, cTone).ToUpperInvariant() switch
+                    {
+                        "TSQL" => "CTCSS " + Cell(row, cChirpCtcss),
+                        "TONE" => "CTCSS " + Cell(row, cChirpRtone),
+                        "DTCS" => "DCS " + Cell(row, cChirpDcs),
+                        _ => "",
+                    }
+                    : Cell(row, cTone),
             };
 
             var type = Cell(row, cType).ToLowerInvariant();

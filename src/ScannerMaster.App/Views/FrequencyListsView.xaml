@@ -142,6 +142,7 @@
                         <DataGridComboBoxColumn Header="Mod" SelectedItemBinding="{Binding Modulation}" Width="85"
                                                 ItemsSource="{StaticResource Modulations}" />
                         <DataGridTextColumn Header="Service" Binding="{Binding Service}" Width="130" />
+                        <DataGridTextColumn Header="Tone" Binding="{Binding Tone}" Width="95" />
                         <DataGridCheckBoxColumn Header="Avoid" Binding="{Binding Avoid, UpdateSourceTrigger=PropertyChanged}" Width="60" />
                         <DataGridTextColumn Header="Notes" Binding="{Binding Notes}" Width="*" />
                     </DataGrid.Columns>

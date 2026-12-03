@@ -53,7 +53,9 @@ public sealed class KenwoodDevice(SimulatedScanner scanner) : DeviceTransport(sc
             case "ID": return $"ID{Id(Scanner.Model)}";
             case "AI" when arg.Length == 0: return $"AI{AutoInfo}";
             case "AI": AutoInfo = arg[0] - '0'; return null;
+            case "FA" when arg.Length == 11: Scanner.Hold(long.Parse(arg, CultureInfo.InvariantCulture)); return null;
             case "FA": return $"FA{a.Channel.FrequencyHz:D11}";
+            case "MD" when arg.Length == 1: return null;
             case "MD": return $"MD{(a.Channel.Modulation == "AM" ? 5 : 4)}";
             case "SM" when arg == "0": return $"SM0{(a.Receiving ? SignalPercent(a) * 30 / 100 : 0):D4}";
             case "BY": return $"BY{(a.Receiving ? 1 : 0)}0";

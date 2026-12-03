@@ -660,6 +660,21 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
     }
 
+    // ------------------------------------------------------------------ signal finder
+
+    /// <summary>
+    /// Holds the scanner on <paramref name="hz"/> (QSH) and reports the tone, NAC and mode it hears there.
+    /// The modulation goes only to bridged scanners (an SDS's QSH takes just the frequency).
+    /// </summary>
+    public Task<ListenResult> ListenAsync(long hz, string? modulation, TimeSpan duration, IProgress<ListenResult>? progress, CancellationToken ct)
+    {
+        var session = _session;
+        if (session is null || State != ConnectionState.Connected) throw new ScannerNotConnectedException($"{Name} is not connected.");
+        StatusMessage = $"Signal finder: holding on {hz / 1e6:0.0000} MHz. Set it scanning again when done.";
+        AppLog.Info($"[{Name}] Listen on {hz} Hz ({modulation ?? "scanner's mode"}) for the signal finder");
+        return FrequencyListener.ListenAsync(session, hz, IsSdsFamily ? null : modulation, duration, progress, ct);
+    }
+
     // ------------------------------------------------------------------ web remote (call on the UI thread)
 
     public Task<(bool Ok, string Message)> RemoteKeyAsync(string key, bool longPress) =>

@@ -106,6 +106,10 @@ public sealed class BridgeTransport : ITransport
             case "GLT":
                 // No favorites lists to browse on these scanners: an empty, finished list.
                 return Xml("GLT", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r<GLT>\r  <Footer No=\"1\" EOT=\"1\"/>\r</GLT>\r");
+            case "QSH" when parts.Length > 1 && Uniden.Protocol.UnidenCommands.ParseQuickSearchFrequency(parts[1]) is { } hz:
+                // QSH,FRQ[,RSV,MOD]: the app adds the modulation for bridged scanners.
+                var mod = parts.Length > 3 && parts[3].Trim().Length > 0 ? parts[3].Trim().ToUpperInvariant() : null;
+                return await _driver.TuneAsync(hz, mod, ct).ConfigureAwait(false) ? "QSH,OK\r" : "QSH,NG\r";
             case "KEY" or "FQK" or "HLD" or "AVD" or "JNT" or "QSH" or "URC" or "STS" or "PWR":
                 return $"{name},NG\r";
             default:

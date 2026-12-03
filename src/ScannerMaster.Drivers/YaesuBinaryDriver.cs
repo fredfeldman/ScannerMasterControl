@@ -1,3 +1,4 @@
+using System.Globalization;
 using Uniden.Transport;
 
 namespace ScannerMaster.Drivers;
@@ -124,6 +125,33 @@ public sealed class YaesuBinaryDriver : IReceiverDriver
     public Task<int?> GetSquelchAsync(CancellationToken ct) => Task.FromResult<int?>(null);
     public Task<bool> SetSquelchAsync(int appLevel, CancellationToken ct) => Task.FromResult(false);
     public Task<bool> KeyAsync(string key, string mode, CancellationToken ct) => Task.FromResult(false);
+
+    /// <summary>
+    /// FT-817/857/897: 01 sets the frequency (4 bytes big-endian BCD, 10 Hz units) and 07 the mode (04 AM, 08 FM);
+    /// the frequency is read back to check. The VR-5000 can't be tuned here.
+    /// </summary>
+    public async Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct)
+    {
+        if (_vr5000) return false;
+        var tens = hz / 10;
+        var bcd = new byte[4];
+        for (var i = 3; i >= 0; i--)
+        {
+            bcd[i] = (byte)(((tens / 10 % 10) << 4) | (tens % 10));
+            tens /= 100;
+        }
+        _port.Discard();
+        await _port.WriteAsync(Command(0x01, bcd[0], bcd[1], bcd[2], bcd[3]), ct).ConfigureAwait(false);
+        byte? mode = modulation?.ToUpperInvariant() switch { "AM" => 0x04, "FM" or "NFM" => 0x08, "WFM" => 0x06, _ => null };
+        if (mode is { } m)
+        {
+            await Task.Delay(50, ct).ConfigureAwait(false);
+            await _port.WriteAsync(Command(0x07, m), ct).ConfigureAwait(false);
+        }
+        await Task.Delay(100, ct).ConfigureAwait(false);
+        var now = await QueryAsync(0x03, 5, ct).ConfigureAwait(false);
+        return Parse(now, 0x80).FrequencyHz == hz / 10 * 10;
+    }
 
     public async ValueTask DisposeAsync()
     {

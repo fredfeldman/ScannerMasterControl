@@ -1,3 +1,4 @@
+using Uniden.Protocol;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security;
@@ -5,7 +6,10 @@ using System.Security;
 namespace Uniden.Simulator;
 
 /// <summary>A channel in the simulated favorites: a conventional frequency or a trunked talkgroup.</summary>
-public sealed record SimChannel(string Name, string Service, long FrequencyHz, string Modulation = "NFM", int? Tgid = null, bool Aprs = false)
+/// <param name="Tone">The CTCSS tone, DCS code or NAC on the channel, as <c>SubAudio</c> writes it ("CTCSS 156.7").</param>
+/// <param name="Digital">P25 voice or data (shown while the scanner is held on the frequency).</param>
+public sealed record SimChannel(string Name, string Service, long FrequencyHz, string Modulation = "NFM", int? Tgid = null, bool Aprs = false,
+    string? Tone = null, bool Digital = false)
 {
     public uint Index { get; internal set; }
     public bool IsTalkgroup => Tgid is not null;
@@ -29,7 +33,9 @@ public sealed record SimList(string Name, bool Monitor, IReadOnlyList<SimSystem>
 }
 
 /// <summary>What the simulated scanner is doing at a moment.</summary>
-public sealed record SimActivity(SimSystem System, SimDepartment Department, SimChannel Channel, bool Receiving, string? UnitId, TimeSpan CallStart, TimeSpan CallLength);
+/// <param name="Held">The scanner is held on one frequency (QSH, or a radio tuned by the PC) rather than scanning.</param>
+public sealed record SimActivity(SimSystem System, SimDepartment Department, SimChannel Channel, bool Receiving, string? UnitId, TimeSpan CallStart, TimeSpan CallLength,
+    bool Held = false);
 
 /// <summary>
 /// A made-up scanner for trying the app without hardware: an SDS100 or SDS200 itself, or the call
@@ -99,8 +105,8 @@ public sealed class SimulatedScanner
         [
             new("Sim County",
             [
-                new("Fire", [new("Fire Dispatch", "Fire Dispatch", 154_430_000), new("Fireground", "Fire-Tac", 154_280_000)]),
-                new("EMS", [new("EMS Dispatch", "EMS Dispatch", 155_340_000)]),
+                new("Fire", [new("Fire Dispatch", "Fire Dispatch", 154_430_000, Tone: "CTCSS 156.7"), new("Fireground", "Fire-Tac", 154_280_000, Tone: "CTCSS 156.7")]),
+                new("EMS", [new("EMS Dispatch", "EMS Dispatch", 155_340_000, Tone: "DCS 023")]),
             ]),
             new("Sim Regional P25",
             [
@@ -137,8 +143,8 @@ public sealed class SimulatedScanner
     private static List<SimList> ConventionalOnly(IReadOnlyList<SimList> lists, bool handheld)
     {
         var extra = handheld
-            ? new SimSystem("Sim FRS", [new("FRS", [new("FRS 1", "Business", 462_562_500, "FM"), new("FRS 3", "Business", 462_612_500, "FM")])])
-            : new SimSystem("Sim Rail", [new("Railroad", [new("Road Channel", "Railroad", 160_800_000, "FM"), new("Yard", "Railroad", 161_100_000, "FM")])]);
+            ? new SimSystem("Sim FRS", [new("FRS", [new("FRS 1", "Business", 462_562_500, "FM"), new("FRS 3", "Business", 462_612_500, "FM", Tone: "CTCSS 88.5")])])
+            : new SimSystem("Sim Rail", [new("Railroad", [new("Road Channel", "Railroad", 160_800_000, "FM", Tone: "CTCSS 100.0"), new("Yard", "Railroad", 161_100_000, "FM")])]);
         return lists.Select((l, i) =>
         {
             var systems = l.Systems.Where(s => !s.IsTrunked).ToList();
@@ -170,8 +176,70 @@ public sealed class SimulatedScanner
 
     private static TimeSpan CallLength(SimChannel c) => c.Aprs ? TimeSpan.FromSeconds(1.5) : TimeSpan.FromSeconds(5);
 
-    /// <summary>What is on the "screen" now: each favorites channel in turn gets a call, then a short idle gap.</summary>
+    /// <summary>The NAC of every simulated P25 system.</summary>
+    public const string SimNac = "NAC 293";
+
+    private static readonly SimSystem SearchSystem = new("Quick Search", [new SimDepartment("Search", [])]);
+    private long? _heldHz;
+    private string? _heldModulation;
+
+    /// <summary>The frequency the scanner is held on (QSH or a PC tune), or null while it scans.</summary>
+    public long? HeldHz { get { lock (_lock) return _heldHz; } }
+
+    /// <summary>Stops scanning and stays on <paramref name="hz"/>, as QSH does on a real scanner.</summary>
+    public void Hold(long hz, string? modulation = null)
+    {
+        lock (_lock)
+        {
+            _heldHz = hz;
+            _heldModulation = string.IsNullOrWhiteSpace(modulation) ? null : modulation.Trim().ToUpperInvariant();
+        }
+    }
+
+    /// <summary>Back to scanning the favorites.</summary>
+    public void Resume() { lock (_lock) _heldHz = null; }
+
+    /// <summary>A key press: Scan ("S") resumes scanning after a hold.</summary>
+    public void Key(string code)
+    {
+        if (code.Trim().Equals("S", StringComparison.OrdinalIgnoreCase)) Resume();
+    }
+
+    /// <summary>The voice channel a talkgroup call uses: 50, 100 or 150 kHz above the system's control channel.</summary>
+    public static long VoiceHz(SimSystem system, SimChannel channel) => system.SiteFrequencyHz + 50_000 * (1 + (channel.Tgid ?? 0) % 3);
+
+    /// <summary>
+    /// What the scanner shows now: the favorites call on the air, or, while held (<see cref="Hold"/>), the
+    /// held frequency, receiving when something on the timetable is on the air there.
+    /// </summary>
     public SimActivity Now()
+    {
+        long? held;
+        string? mod;
+        lock (_lock) (held, mod) = (_heldHz, _heldModulation);
+        return held is { } hz ? HeldActivity(hz, mod) : OnAir();
+    }
+
+    private SimActivity HeldActivity(long hz, string? modulation)
+    {
+        var on = OnAir();
+        var search = SearchSystem.Departments[0];
+        SimActivity Held(SimChannel channel, bool receiving, string? unit = null) =>
+            new(SearchSystem, search, channel, receiving, unit, on.CallStart, on.CallLength, Held: true);
+        static bool Near(long a, long b) => Math.Abs(a - b) <= 3_000;
+
+        if (on.Receiving && !on.Channel.IsTalkgroup && Near(on.Channel.FrequencyHz, hz)) return Held(on.Channel, true);
+        if (on.Receiving && on.Channel.IsTalkgroup && Near(VoiceHz(on.System, on.Channel), hz))
+            return Held(new SimChannel("", on.Channel.Service, hz, "NFM", Tone: SimNac, Digital: true), true, on.UnitId);
+        var all = Lists.SelectMany(l => l.Systems).ToList();
+        if (all.FirstOrDefault(s => s.IsTrunked && Near(s.SiteFrequencyHz, hz)) is { } site)
+            return Held(new SimChannel("", "", site.SiteFrequencyHz, "NFM", Tone: SimNac, Digital: true), false);
+        var known = all.SelectMany(s => s.Departments).SelectMany(d => d.Channels).FirstOrDefault(c => !c.IsTalkgroup && Near(c.FrequencyHz, hz));
+        return Held(known ?? new SimChannel("", "", hz, modulation ?? "NFM"), false);
+    }
+
+    /// <summary>What is on the air now (whatever the scanner is doing): each favorites channel in turn gets a call, then a short idle gap.</summary>
+    public SimActivity OnAir()
     {
         var cycle = _rotation.Sum(r => (CallLength(r.Ch) + Idle).Ticks);
         var t = _clock().Ticks;
@@ -227,6 +295,13 @@ public sealed class SimulatedScanner
                         return ["FQK,OK\r"];
                     }
                     return ["FQK," + string.Join(',', _quickKeys) + "\r"];
+                case "QSH" when parts.Length > 1 && UnidenCommands.ParseQuickSearchFrequency(parts[1]) is { } qsh:
+                    _heldHz = qsh;
+                    _heldModulation = null;
+                    return ["QSH,OK\r"];
+                case "KEY" when parts.Length > 1:
+                    if (parts[1].Trim().Equals("S", StringComparison.OrdinalIgnoreCase)) _heldHz = null;
+                    return ["KEY,OK\r"];
                 case "KEY" or "HLD" or "AVD" or "JNT" or "QSH" or "URC" when parts.Length > 1:
                     return [$"{name},OK\r"];
                 default:
@@ -250,6 +325,7 @@ public sealed class SimulatedScanner
     private string StatusXml()
     {
         var a = Now();
+        if (a.Held) return HeldStatusXml(a);
         var list = Lists.First(l => l.Monitor);
         var rx = a.Receiving;
         var sys = a.System;
@@ -286,6 +362,36 @@ public sealed class SimulatedScanner
         if (!rx && sys.IsTrunked) lines.Add("""<OverWrite Text="ID Scanning..." />""");
         lines.Add("</ViewDescription>");
         lines.Add("</ScannerInfo>");
+        return string.Join("\r", lines) + "\r";
+    }
+
+    /// <summary>The sub-audio as the simulated SDS reports it in SAD ("C156.7Hz", "D023N", "NAC 293h"). The real format is [verify].</summary>
+    public static string Sad(string? tone) => SubAudio.Parse(tone) switch
+    {
+        { Kind: SubAudioKind.Ctcss } t => $"C{t.Hz.ToString("0.0", CultureInfo.InvariantCulture)}Hz",
+        { Kind: SubAudioKind.Dcs } t => $"D{t.Value:D3}N",
+        { Kind: SubAudioKind.Nac } t => $"NAC {t.Value:X3}h",
+        _ => "None",
+    };
+
+    /// <summary>Quick Search Hold, shaped after the BCDx36HP specification's SrchFrequency element.</summary>
+    private string HeldStatusXml(SimActivity a)
+    {
+        var rx = a.Receiving;
+        // The tone is decoded while the squelch is open; a control channel's NAC is always there.
+        var sad = rx || a.Channel.Digital ? Sad(a.Channel.Tone) : "None";
+        var rssi = rx ? -58 : a.Channel.Digital ? -62 : -999;
+        var p25 = !a.Channel.Digital ? "None" : rx ? "PT1" : "Data";
+        string[] lines =
+        [
+            """<?xml version="1.0" encoding="utf-8"?>""",
+            """<ScannerInfo Mode="Quick Search Hold" V_Screen="quick_search">""",
+            $"""<SrchFrequency Avoid="Off" Freq="{Mhz(a.Channel.FrequencyHz)}" Mod="{a.Channel.Modulation}" Hold="On" SAD="{sad}" IFX="Off" />""",
+            $"""<Property F="Off" VOL="{_volume}" SQL="{_squelch}" Sig="{(rx ? 4 : 0)}" Att="Off" Rec="Off" KeyLock="Off" P25Status="{p25}" Mute="{(rx ? "Unmute" : "Mute")}" Backlight="100" A_Led="Off" Dir="Up" Rssi="{rssi}" />""",
+            "<ViewDescription>",
+            "</ViewDescription>",
+            "</ScannerInfo>",
+        ];
         return string.Join("\r", lines) + "\r";
     }
 

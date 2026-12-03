@@ -86,6 +86,16 @@ The **Signal finder** tab sweeps a band with a software-defined radio and lists 
 | Hide birdies and broadcast | Select them and press **Ignore**. They stay ignored in later sweeps; untick **Hide ignored** to see them. |
 | Only see what you don't have | Tick **New only** |
 | Save the results | **Export CSV…** |
+| Find out what a signal is | Connect a scanner, select the signal, choose the scanner under **Identify with** and press **Listen on scanner** (see below) |
+
+**Identify with a scanner:** an SDR sweep shows where the signals are, but not their tone or whether they're digital. **Listen on scanner** holds a connected scanner on the selected signal (quick search hold on Uniden scanners) for up to the time set beside it, and fills in **Tone** (CTCSS, DCS or P25 NAC) and **Scanner heard** (how long the squelch was open, digital or not, mode, signal strength). It stops early once the tone is clear. The scanner stays on the frequency afterwards so you can keep listening; set it scanning again when you're done. If the scanner's tab has **Record calls** on, **Play clip** plays the recording. **Add to list** takes the tone into the frequency list. For the tone to be detected, the scanner's own search settings may need CTCSS/DCS search turned on.
+
+| Scanner | Listen on scanner |
+|---|---|
+| SDS100/150/200, BCD436HP/536HP | Tunes (QSH) and reads tone or NAC |
+| BCD996XT/P2, BCD396XT, BCD325P2 and other older Uniden models with quick search | Tunes (QSH) and reads tone or NAC |
+| Icom, AOR, Kenwood TS, Yaesu CAT, FT-817/857/897, rigctld, gqrx, SDR++ | Tunes; reports frequency, mode and signal, not tones |
+| BC125AT and other models without quick search, HomePatrol-1, Whistler, GRE/PSR, Alinco, VR-5000, Kenwood TH | Can't be tuned from the PC |
 
 **Gain:** for the HackRF, LNA 16 dB and VGA 20 dB are a good start. Leave **Amp** off near strong transmitters: too much signal can damage the receiver. **Threshold** is how far above the noise floor a signal must be to count (10 dB by default).
 
@@ -207,6 +217,7 @@ The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network.
 - SDS200 network audio. The scanner tested refused RTSP after its first connection; the client is tested against a simulated server.
 - Line-in recording on real scanner audio.
 - The Signal finder with real SDR hardware (HackRF, bladeRF, RTL-SDR, SoapySDR). It is tested with simulated sweeps, the tools' CSV format, synthetic HackRF sweep data, and a simulated bladeRF timeline.
+- **Listen on scanner** on a real scanner: the SDS's QSH frequency format and how it reports a detected tone come from Uniden's documentation for the BCDx36HP and older models, and the other radios' tune commands from their published command sets and hamlib.
 - APRS decoding on real scanner audio. The decoder is tested with generated signals, including noise, de-emphasis and 8 kHz audio.
 - An SDS100, and every non-SDS scanner type (see [Supported scanners](#supported-scanners)).
 - Key codes other than Func.

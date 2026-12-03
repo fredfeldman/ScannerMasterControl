@@ -1,3 +1,4 @@
+using System.Globalization;
 using Uniden.Transport;
 
 namespace ScannerMaster.Drivers;
@@ -175,6 +176,40 @@ public sealed class IcomCivDriver : IReceiverDriver
         "H" => await QueryAsync([0x0E, 0x00], ct).ConfigureAwait(false) is [0xFB],   // stop scan
         _ => false,
     };
+
+    /// <summary>Little-endian packed BCD of <paramref name="value"/> in <paramref name="bytes"/> bytes (CI-V frequency).</summary>
+    public static byte[] ToBcd(long value, int bytes)
+    {
+        var result = new byte[bytes];
+        for (var i = 0; i < bytes; i++)
+        {
+            result[i] = (byte)(((value / 10 % 10) << 4) | (value % 10));
+            value /= 100;
+        }
+        return result;
+    }
+
+    /// <summary>Stops a scan (0E 00), sets the frequency (05, five BCD bytes) and, when given, the mode (06).</summary>
+    public async Task<bool> TuneAsync(long hz, string? modulation, CancellationToken ct)
+    {
+        try { await QueryAsync([0x0E, 0x00], ct).ConfigureAwait(false); }
+        catch (TimeoutException) { }
+        if (await QueryAsync([0x05, .. ToBcd(hz, 5)], ct).ConfigureAwait(false) is not [0xFB]) return false;
+        byte[]? mode = modulation?.ToUpperInvariant() switch
+        {
+            "AM" => [0x06, 0x02],
+            "FM" => [0x06, 0x05, 0x01],
+            "NFM" => [0x06, 0x05, 0x02],
+            "WFM" => [0x06, 0x06],
+            _ => null,
+        };
+        if (mode is not null)
+        {
+            try { await QueryAsync(mode, ct).ConfigureAwait(false); }
+            catch (TimeoutException) { }   // the frequency is what matters
+        }
+        return true;
+    }
 
     public ValueTask DisposeAsync() => _port.DisposeAsync();
 }
