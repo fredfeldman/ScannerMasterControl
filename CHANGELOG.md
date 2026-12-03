@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 (2026-12-03)
 
 ### Signal finder: bladeRF
 - New source **bladeRF** (2.0 micro, or the original bladeRF): sweeps through libbladeRF (`bladeRF.dll`, from the bladeRF software, PothosSDR or radioconda). The bladeRF has no sweep mode, so the app steps it: quick-tune values are worked out once per frequency, retunes are scheduled at sample timestamps in batches, and each capture starts after a settle time, so no block mixes two tunings.
