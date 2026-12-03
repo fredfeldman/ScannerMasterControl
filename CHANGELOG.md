@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 (2026-12-02)
 
 ### More scanners
 - **Scanner type** picker on each tab's connection bar, with a baud rate setting for the new types.
