@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 (2026-12-03)
 
 ### More scanners
 - **Uniden SDS150:** it was already supported under the Uniden SDS type (same protocol as the SDS100/200); it now has its own simulator and is named in the docs.
