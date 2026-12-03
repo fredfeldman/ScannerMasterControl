@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 (2026-12-03)
 
 ### Signal finder (SDR)
 - New **Signal finder** tab: sweep a range with an SDR, see the spectrum and a waterfall, and get a list of the signals in use, ready to add to a frequency list and from there to the scanner's SD card.
