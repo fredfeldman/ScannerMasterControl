@@ -105,6 +105,8 @@ Where segments overlap, the narrowest one wins. Plans are also read from a `band
 | Program another radio | On **Frequency lists**, **Export…** and choose **CHIRP CSV**. Open the file in CHIRP and copy the channels into your radio. Tones go in as TSQL (CTCSS) or DTCS (DCS). |
 | Find out what a signal is | Connect a scanner, select the signal, choose the scanner under **Identify with** and press **Listen on scanner** (see below) |
 
+**Identify everything at once:** **Identify all new** listens to every new signal not yet identified, one after another, starting with those on the air now and then the busiest. Where nothing is heard it comes back later, up to 3 tries. With several signals selected it does just those. Tick **Keep going** to leave it running with the sweep, for example overnight: it identifies new signals as they're found, until you press **Stop**.
+
 **Identify with a scanner:** an SDR sweep shows where the signals are, but not their tone or whether they're digital. **Listen on scanner** holds a connected scanner on the selected signal (quick search hold on Uniden scanners) for up to the time set beside it, and fills in **Tone** (CTCSS, DCS or P25 NAC) and **Scanner heard** (how long the squelch was open, digital or not, mode, signal strength). It stops early once the tone is clear. The scanner stays on the frequency afterwards so you can keep listening; set it scanning again when you're done. If the scanner's tab has **Record calls** on, **Play clip** plays the recording. **Add to list** takes the tone into the frequency list. For the tone to be detected, the scanner's own search settings may need CTCSS/DCS search turned on.
 
 | Scanner | Listen on scanner |

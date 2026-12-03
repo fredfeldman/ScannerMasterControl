@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: identify every new signal unattended
+- **Identify all new** has the scanner under **Identify with** listen to every new signal not yet identified, one after another, for the time set beside it. Signals on the air right now go first, since the scanner hears them at once, then the busiest. Each result fills in **Tone** and **Scanner heard** as **Listen on scanner** does.
+- Where nothing was heard (a quiet channel between calls), the signal goes to the back of the queue and is tried again, up to 3 times. Signals already identified, known ones, ignored ones and broadcast stations are skipped.
+- With several signals selected, it works through just those, including ones already in your lists.
+- Tick **Keep going** to let it run with the sweep: when the queue is empty it waits for new signals and identifies them as they're found, until you press **Stop**.
+- Results are saved with the sweep after each signal. At the end, the status line sums up how many were heard, with how many tones, NACs and other digital signals, and how many were tried 3 times with nothing heard. The scanner stays on the last frequency until you set it scanning again.
+- Listening to a single signal now saves its result with the sweep straight away too.
+
 ## 1.14.0 (2026-12-03)
 
 ### Signal finder: when each signal is on the air

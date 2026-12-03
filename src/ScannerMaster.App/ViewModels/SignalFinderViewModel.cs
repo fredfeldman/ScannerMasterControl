@@ -122,6 +122,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _toolsFolder = _s.ToolsFolder;
         _csvFile = _s.CsvFile;
         _listenSeconds = _s.ListenSeconds is >= 3 and <= 300 ? _s.ListenSeconds : 20;
+        _keepIdentifying = _s.KeepIdentifying;
         ResetDevices();
         _bandPlan = BandPlan.UnitedStates;
         var problems = LoadBandPlans();
@@ -941,7 +942,9 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _app.Save();
     }
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(StopListeningCommand))] private bool _isListening;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(StopListeningCommand), nameof(ListenOnScannerCommand), nameof(IdentifyAllCommand)),
+     NotifyPropertyChangedFor(nameof(IsNotListening))]
+    private bool _isListening;
 
     private CancellationTokenSource? _listenCts;
     private readonly HashSet<ScannerViewModel> _watched = [];
@@ -950,7 +953,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     /// Tunes a connected scanner to the selected signal (QSH) and fills in what it hears there: the tone,
     /// DCS code or NAC, digital or not, and a recording if the scanner records calls.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(IsNotListening))]
     private async Task ListenOnScannerAsync(System.Collections.IList? selected)
     {
         var row = Rows(selected).FirstOrDefault() ?? SelectedCandidate;
@@ -959,30 +962,14 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             Status = "Select a found signal to listen to.";
             return;
         }
-        var scanner = ListenScanner is { IsConnected: true } chosen ? chosen : Scanners.FirstOrDefault(s => s.IsConnected);
-        if (scanner is null)
-        {
-            Status = "Connect a scanner first (on its tab). Listen on scanner holds it on the selected signal and reads the tone or NAC.";
-            return;
-        }
-        ListenScanner = scanner;
-        _s.ListenScanner = scanner.Name;
-        _app.Save();
-        if (_watched.Add(scanner)) scanner.CallLogged += OnCallLogged;
+        if (PickScanner() is not { } scanner) return;
 
         using var cts = new CancellationTokenSource();
         _listenCts = cts;
         IsListening = true;
-        row.Listened = true;
-        row.Heard = "Listening…";
-        Status = $"{scanner.Name}: listening on {row.Frequency} MHz for up to {ListenSeconds} s…";
-        var progress = new Progress<ListenResult>(r => { if (IsListening) row.Heard = "Listening… " + r.Summary; });
         try
         {
-            var result = await scanner.ListenAsync(row.ChannelHz, row.Modulation, TimeSpan.FromSeconds(ListenSeconds), progress, cts.Token);
-            if (result.SubAudio is { } sub) row.Tone = sub.ToString();
-            row.Digital = result.Digital;
-            row.Heard = result.Summary;
+            var result = await ListenRowAsync(row, scanner, cts.Token);
             Status = $"{scanner.Name} on {row.Frequency} MHz: {result.Summary}. The scanner stays there until you set it scanning again.";
         }
         catch (OperationCanceledException)
@@ -990,22 +977,149 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             row.Heard = "Stopped";
             Status = $"Stopped listening. {scanner.Name} is still held on {row.Frequency} MHz.";
         }
-        catch (ScannerCommandException)
+        catch (Exception ex) when (IsListenFailure(ex))
         {
             row.Heard = "";
-            Status = $"{scanner.Name} can't be tuned from the PC (it refused QSH), so it can't listen for the signal finder.";
-        }
-        catch (Exception ex) when (ex is TimeoutException or ScannerNotConnectedException or IOException or FormatException)
-        {
-            row.Heard = "";
-            Status = $"Listen on scanner failed: {ex.Message}";
+            Status = ListenFailure(scanner, ex);
         }
         finally
         {
             _listenCts = null;
             IsListening = false;
+            SaveRows(null);
         }
     }
+
+    public bool IsNotListening => !IsListening;
+
+    /// <summary>Keep identifying new signals as the sweep finds them, instead of stopping when the list is done.</summary>
+    [ObservableProperty] private bool _keepIdentifying;
+
+    partial void OnKeepIdentifyingChanged(bool value)
+    {
+        _s.KeepIdentifying = value;
+        _app.Save();
+    }
+
+    /// <summary>
+    /// Listens to every new signal not yet identified (or the selected ones, when several are selected), one
+    /// after another: signals on the air now first, then the busiest. Where nothing was heard it tries again
+    /// later, up to three times. With Keep going ticked it waits for more while the sweep runs.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(IsNotListening))]
+    private async Task IdentifyAllAsync(System.Collections.IList? selected)
+    {
+        var chosen = Rows(selected);
+        var queue = new IdentifyQueue(chosen.Count > 1 ? chosen.Select(r => r.ChannelHz).ToList() : null);
+        var what = chosen.Count > 1 ? "the selected signals" : "the new signals";
+        if (queue.Next(_all) is null && !(KeepIdentifying && IsRunning))
+        {
+            Status = _all.Any(queue.Wants)
+                ? $"All {what} have been identified or tried {IdentifyQueue.MaxAttempts} times."
+                : chosen.Count > 1 ? "None of the selected signals can be identified (ignored or broadcast)." : "No new signals to identify yet.";
+            return;
+        }
+        if (PickScanner() is not { } scanner) return;
+
+        using var cts = new CancellationTokenSource();
+        _listenCts = cts;
+        IsListening = true;
+        var ct = cts.Token;
+        int heard = 0, tones = 0, nacs = 0, digital = 0;
+        string? stopped = null;
+        try
+        {
+            while (true)
+            {
+                var row = queue.Next(_all);
+                if (row is null)
+                {
+                    if (!(KeepIdentifying && IsRunning)) break;
+                    Status = $"{scanner.Name}: identified {heard} so far; waiting for new signals (Keep going is on)…";
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    continue;
+                }
+                var waiting = queue.Remaining(_all) - 1;   // not counting this one
+                queue.Attempted(row);
+                var attempt = queue.AttemptsAt(row.ChannelHz);
+                Status = $"{scanner.Name}: identifying {row.Frequency} MHz{(attempt > 1 ? $" (try {attempt} of {IdentifyQueue.MaxAttempts})" : "")}, " +
+                         $"{waiting} more waiting, {heard} identified so far…";
+                var result = await ListenRowAsync(row, scanner, ct);
+                if (IdentifyQueue.WasHeard(row))
+                {
+                    heard++;
+                    if (result.SubAudio?.Kind == SubAudioKind.Nac) nacs++;
+                    else if (result.SubAudio is not null) tones++;
+                    else if (result.Digital) digital++;
+                }
+                else if (attempt < IdentifyQueue.MaxAttempts) row.Heard = $"{result.Summary} (will try again)";
+                SaveRows(null);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            stopped = "Stopped.";
+        }
+        catch (Exception ex) when (IsListenFailure(ex))
+        {
+            stopped = ListenFailure(scanner, ex);
+        }
+        finally
+        {
+            foreach (var r in _all.Where(r => r.Heard.StartsWith("Listening", StringComparison.Ordinal))) r.Heard = "Stopped";
+            _listenCts = null;
+            IsListening = false;
+            SaveRows(null);
+        }
+        var notHeard = _all.Count(r => queue.Wants(r) && !IdentifyQueue.WasHeard(r) && queue.AttemptsAt(r.ChannelHz) >= IdentifyQueue.MaxAttempts);
+        var found = new List<string>();
+        if (tones > 0) found.Add($"{tones} tone{(tones == 1 ? "" : "s")}");
+        if (nacs > 0) found.Add($"{nacs} NAC{(nacs == 1 ? "" : "s")}");
+        if (digital > 0) found.Add($"{digital} other digital");
+        Status = $"{(stopped is null ? "Done. " : stopped + " ")}Listened to {queue.Tried} signal{(queue.Tried == 1 ? "" : "s")} with {scanner.Name}: " +
+                 $"heard {heard}{(found.Count > 0 ? $" ({string.Join(", ", found)})" : "")}" +
+                 (notHeard > 0 ? $"; nothing heard on {notHeard} after {IdentifyQueue.MaxAttempts} tries" : "") +
+                 ". The scanner stays on the last one until you set it scanning again.";
+    }
+
+    /// <summary>The scanner chosen under Identify with, or the first connected one; says what to do if there's none.</summary>
+    private ScannerViewModel? PickScanner()
+    {
+        var scanner = ListenScanner is { IsConnected: true } chosen ? chosen : Scanners.FirstOrDefault(s => s.IsConnected);
+        if (scanner is null)
+        {
+            Status = "Connect a scanner first (on its tab). Listen on scanner holds it on the selected signal and reads the tone or NAC.";
+            return null;
+        }
+        ListenScanner = scanner;
+        _s.ListenScanner = scanner.Name;
+        _app.Save();
+        if (_watched.Add(scanner)) scanner.CallLogged += OnCallLogged;
+        return scanner;
+    }
+
+    /// <summary>Holds <paramref name="scanner"/> on the row's signal and fills in what it hears.</summary>
+    private async Task<ListenResult> ListenRowAsync(CandidateRow row, ScannerViewModel scanner, CancellationToken ct)
+    {
+        row.Listened = true;
+        row.Heard = "Listening…";
+        if (!IsIdentifyingMany()) Status = $"{scanner.Name}: listening on {row.Frequency} MHz for up to {ListenSeconds} s…";
+        var progress = new Progress<ListenResult>(r => { if (IsListening && row.Heard.StartsWith("Listening", StringComparison.Ordinal)) row.Heard = "Listening… " + r.Summary; });
+        var result = await scanner.ListenAsync(row.ChannelHz, row.Modulation, TimeSpan.FromSeconds(ListenSeconds), progress, ct);
+        if (result.SubAudio is { } sub) row.Tone = sub.ToString();
+        row.Digital = result.Digital;
+        row.Heard = result.Summary;
+        return result;
+    }
+
+    private bool IsIdentifyingMany() => IdentifyAllCommand.IsRunning;
+
+    private static bool IsListenFailure(Exception ex) =>
+        ex is ScannerCommandException or TimeoutException or ScannerNotConnectedException or IOException or FormatException;
+
+    private static string ListenFailure(ScannerViewModel scanner, Exception ex) => ex is ScannerCommandException
+        ? $"{scanner.Name} can't be tuned from the PC (it refused QSH), so it can't listen for the signal finder."
+        : $"Listen on scanner failed: {ex.Message}";
 
     [RelayCommand(CanExecute = nameof(IsListening))]
     private void StopListening() => _listenCts?.Cancel();

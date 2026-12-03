@@ -153,7 +153,11 @@
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                     <Button Content="Listen on scanner" Command="{Binding ListenOnScannerCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="8,0,0,0"
                             ToolTip="Hold the scanner on the selected signal (quick search hold) and fill in its tone or NAC and whether it's digital. The scanner stays there afterwards until you set it scanning again." />
-                    <Button Content="Stop" Command="{Binding StopListeningCommand}" Margin="6,0,0,0" />
+                    <Button Content="Identify all new" Command="{Binding IdentifyAllCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0"
+                            ToolTip="Listen to every new signal not yet identified, one after another (or to the selected ones, when several are selected): signals on the air now first, then the busiest. Where nothing is heard it tries again later, up to 3 times." />
+                    <CheckBox Content="Keep going" IsChecked="{Binding KeepIdentifying}" VerticalAlignment="Center" Margin="8,0,0,0"
+                              ToolTip="While a sweep runs, keep waiting for new signals and identify them as they're found, until you press Stop" />
+                    <Button Content="Stop" Command="{Binding StopListeningCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop listening" />
                     <Button Content="Play clip" Command="{Binding PlayClipCommand}" CommandParameter="{Binding SelectedCandidate}" Margin="6,0,0,0"
                             ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
                 </WrapPanel>

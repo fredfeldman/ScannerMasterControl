@@ -80,6 +80,9 @@ public sealed class SignalFinderSettings
     /// <summary>The scanner last used for Listen on scanner (by name).</summary>
     public string ListenScanner { get; set; } = "";
     public int ListenSeconds { get; set; } = 20;
+
+    /// <summary>Identify all keeps waiting for new signals while the sweep runs.</summary>
+    public bool KeepIdentifying { get; set; }
 }
 
 public sealed class AppSettings
