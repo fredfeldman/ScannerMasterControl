@@ -26,6 +26,11 @@ public static class SimModels
         new("AR-DV1", "aor", "AOR", false, false, "1512A", "digital voice receiver: conventional"),
         new("TRX-1", "whistler", "Whistler", true, true, "5.0", "handheld: trunking, RCIP protocol"),
         new("TRX-2", "whistler", "Whistler", false, true, "5.0", "base/mobile: trunking, RCIP protocol"),
+        new("TS-590SG", "kenwood", "Kenwood", false, false, "ID 023", "HF/6 m transceiver: semicolon CAT"),
+        new("TH-D74", "kenwood", "Kenwood", true, false, "1.10", "handheld: wideband receive, CR-terminated commands"),
+        new("FT-991A", "yaesu", "Yaesu", false, false, "ID 0670", "HF/VHF/UHF transceiver: semicolon CAT"),
+        new("FT-817", "yaesu-5byte", "Yaesu", true, false, "binary CAT", "portable transceiver: 5-byte binary CAT"),
+        new("VR-5000", "yaesu-5byte", "Yaesu", false, false, "binary CAT", "communications receiver: signal and squelch only"),
     ];
 
     public static SimModel? Find(string? model) =>

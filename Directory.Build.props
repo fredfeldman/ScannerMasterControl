@@ -5,7 +5,7 @@
     <Product>Scanner Master Control</Product>
     <Company>Scanner Master Control</Company>
     <Copyright>Copyright © 2026</Copyright>
-    <Description>PC control, logging and audio for Uniden, Icom, AOR and Whistler scanners and receivers.</Description>
+    <Description>PC control, logging and audio for Uniden, Icom, AOR, Whistler, Kenwood and Yaesu scanners and receivers.</Description>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>

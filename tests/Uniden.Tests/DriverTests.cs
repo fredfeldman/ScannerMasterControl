@@ -38,11 +38,15 @@ public class DriverTests
     [InlineData("AR-DV1")]
     [InlineData("TRX-1")]
     [InlineData("TRX-2")]
+    [InlineData("TS-590SG")]
+    [InlineData("TH-D74")]
+    [InlineData("FT-991A")]
+    [InlineData("FT-817")]
     public async Task Identifies_and_reports_a_conventional_call(string model)
     {
         var sim = At(model, a => a.Receiving && !a.Channel.IsTalkgroup && !a.Channel.Aprs);
         await using var session = await ConnectAsync(sim);
-        Assert.Equal(model, session.Identity!.Model);
+        Assert.Equal(model == "FT-817" ? "FT-817/857/897" : model, session.Identity!.Model);
         if (model is "AR-DV1" or "TRX-1" or "TRX-2") Assert.Equal(sim.Now().Channel.Name, (await session.GetScannerInfoAsync()).ChannelName);
 
         var info = await session.GetScannerInfoAsync();
@@ -62,6 +66,11 @@ public class DriverTests
     [InlineData("IC-R8600")]
     [InlineData("AR-DV1")]
     [InlineData("TRX-2")]
+    [InlineData("TS-590SG")]
+    [InlineData("TH-D74")]
+    [InlineData("FT-991A")]
+    [InlineData("FT-817")]
+    [InlineData("VR-5000")]
     public async Task Idle_is_not_receiving(string model)
     {
         var sim = At(model, a => !a.Receiving);
@@ -84,6 +93,9 @@ public class DriverTests
     [InlineData("BC125AT")]   // needs program mode for VOL/SQL
     [InlineData("IC-R8600")]
     [InlineData("AR-DV1")]
+    [InlineData("TS-590SG")]
+    [InlineData("TH-D74")]
+    [InlineData("FT-991A")]
     public async Task Volume_and_squelch_round_trip(string model)
     {
         var sim = new SimulatedScanner(model);
@@ -224,5 +236,87 @@ public class DriverTests
             Assert.True(DateTime.UtcNow < deadline, "did not reconnect");
             await Task.Delay(20);
         }
+    }
+
+    [Fact]
+    public async Task Vr5000_reports_signal_and_squelch_and_switches_cat_off()
+    {
+        var sim = At("VR-5000", a => a.Receiving);
+        var device = new YaesuBinaryDevice(sim);
+        var session = new ScannerSession(() => ScannerFamily.CreateBridge("yaesu-5byte", device)!, Fast);
+        session.Start();
+        await session.WaitConnectedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("VR-5000", session.Identity!.Model);
+        Assert.True(device.CatOn);
+        var info = await session.GetScannerInfoAsync();
+        Assert.True(info.IsReceiving);
+        await Assert.ThrowsAsync<ScannerCommandException>(() => session.QueryPlainAsync(UnidenCommands.GetVolume));
+        await session.DisposeAsync();
+        Assert.False(device.CatOn);
+    }
+
+    [Theory]
+    [InlineData("TS-590SG")]
+    [InlineData("FT-991A")]
+    public async Task Auto_information_is_off_while_connected_and_restored(string model)
+    {
+        var sim = new SimulatedScanner(model);
+        var device = SimulatedDevices.Create(sim)!;
+        int AutoInfo() => device is KenwoodDevice k ? k.AutoInfo : ((YaesuCatDevice)device).AutoInfo;
+        var session = new ScannerSession(() => ScannerFamily.CreateBridge(sim.Info.Family, device)!, Fast);
+        session.Start();
+        await session.WaitConnectedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        await session.GetScannerInfoAsync();
+        Assert.Equal(0, AutoInfo());
+        await session.DisposeAsync();
+        Assert.Equal(1, AutoInfo());
+    }
+
+    [Fact]
+    public async Task Kenwood_knob_steps_the_vfo()
+    {
+        var sim = new SimulatedScanner("TS-590SG");
+        var device = new KenwoodDevice(sim);
+        await using var session = new ScannerSession(() => ScannerFamily.CreateBridge("kenwood", device)!, Fast);
+        session.Start();
+        await session.WaitConnectedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        await session.QueryPlainAsync("KEY,>,P");
+        await session.QueryPlainAsync("KEY,<,P");
+        await session.GetScannerInfoAsync();
+        Assert.Equal(["UP", "DN"], device.Steps);
+        await Assert.ThrowsAsync<ScannerCommandException>(() => session.QueryPlainAsync("KEY,M,P"));
+    }
+
+    [Fact]
+    public void Kenwood_replies_parse()
+    {
+        var ts = KenwoodDriver.ParseTs("TS-590SG", "FA00014250000", "MD2", "SM00015", "BY10");
+        Assert.Equal((14_250_000L, "USB", true), (ts.FrequencyHz!.Value, ts.Modulation, ts.Receiving));
+        Assert.Equal(-73, ts.RssiDbm);
+        var t890 = KenwoodDriver.ParseTs("TS-890S", "FA00007100000", "MD1", "SM0070", "BY0");
+        Assert.Equal((5, false, -13), (t890.SignalBars, t890.Receiving, t890.RssiDbm));
+        var t990 = KenwoodDriver.ParseTs("TS-990S", "FA00145000000", "OM04", "SM00000", null);
+        Assert.Equal(("FM", false), (t990.Modulation, t990.Receiving));
+        var th = KenwoodDriver.ParseTh("TH-D74", "FQ 0,0162550000", "MD 0,8", "BY 0,1", "SM 0,4");
+        Assert.Equal((162_550_000L, "WFM", true, 4), (th.FrequencyHz!.Value, th.Modulation, th.Receiving, th.SignalBars!.Value));
+        Assert.Equal(0, KenwoodDriver.ParseTh("TH-D74", "FQ 0,0162550000", "MD 0,0", "BY 0,0", "SM 0,4").SignalBars);
+        Assert.Equal(145_000_000L, KenwoodDriver.ParseTh("TH-F6A", "FQ 00145000000,0", null, null, null).FrequencyHz);
+    }
+
+    [Fact]
+    public void Yaesu_replies_parse()
+    {
+        var cat = YaesuCatDriver.Parse("FA145125000", "MD0E", "SM0130", "BY10");
+        Assert.Equal((145_125_000L, "C4FM", true, -73), (cat.FrequencyHz!.Value, cat.Modulation, cat.Receiving, cat.RssiDbm!.Value));
+        Assert.False(YaesuCatDriver.Parse("FA14125000", "MD01", "SM0010", null).Receiving);   // no BY: below the threshold
+        Assert.True(YaesuCatDriver.Parse("FA14125000", "MD01", "SM0090", null).Receiving);
+        Assert.Equal(100, YaesuCatDriver.SquelchMax("FT-991A"));
+        Assert.Equal(255, YaesuCatDriver.SquelchMax("FT-450D"));
+
+        var ft = YaesuBinaryDriver.Parse([0x14, 0x65, 0x20, 0x00, 0x88], 0x09);   // 146.520 MHz FM narrow, S9, open
+        Assert.Equal((146_520_000L, "FM", true, -73), (ft.FrequencyHz!.Value, ft.Modulation, ft.Receiving, ft.RssiDbm!.Value));
+        Assert.False(YaesuBinaryDriver.Parse([0x14, 0x65, 0x20, 0x00, 0x08], 0x80).Receiving);
+        Assert.True(YaesuBinaryDriver.ParseVr5000(0x95).Receiving);
+        Assert.False(YaesuBinaryDriver.ParseVr5000(0x15).Receiving);
     }
 }

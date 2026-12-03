@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Kenwood and Yaesu
+- New scanner types **Kenwood**, **Yaesu (CAT)** and **Yaesu (5-byte CAT)**, for using these radios as receivers.
+  - **Kenwood TS-480, TS-590S/SG, TS-890S, TS-990S, TS-2000:** frequency, mode, S-meter, squelch open, volume and squelch; the knob keys step the VFO.
+  - **Kenwood TH-D74/TH-D75** (TH-D72 and TH-F6A partly): frequency, mode, S-meter, squelch open, volume and squelch.
+  - **Yaesu FT-991/991A, FT-710, FT-891, FT-450D, FTDX10, FTDX101, FTDX3000:** frequency, mode (including C4FM), S-meter, squelch open, volume and squelch; the knob keys step the VFO.
+  - **Yaesu FT-817/818, FT-857, FT-897:** frequency, mode, S-meter and squelch state. **VR-5000:** signal and squelch state only (its CAT can't report the frequency).
+- The drivers send nothing that transmits, and hold DTR off on transceivers.
+- Simulators for the TS-590SG, TH-D74, FT-991A, FT-817 and VR-5000.
+- None of these has been tested on hardware yet; the drivers follow hamlib and the makers' CAT manuals.
+
+### Fixes
+- AR8200/AR8600: the serial line now uses 8N2, as these receivers expect.
+
 ## 1.5.0 (2026-12-02)
 
 ### More scanners

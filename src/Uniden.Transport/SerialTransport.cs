@@ -12,12 +12,14 @@ public sealed class SerialTransport : ITransport
 
     private readonly SerialPort _port;
 
-    public SerialTransport(string portName, int baudRate = DefaultBaudRate)
+    /// <param name="twoStopBits">8N2, as some older radios' CAT ports want; extra stop bits are harmless to 8N1 devices.</param>
+    /// <param name="dtr">Assert DTR. Transceivers can be set to key the transmitter on DTR, so their drivers leave it off.</param>
+    public SerialTransport(string portName, int baudRate = DefaultBaudRate, bool twoStopBits = false, bool dtr = true)
     {
-        _port = new SerialPort(portName, baudRate, Parity.None, 8, StopBits.One)
+        _port = new SerialPort(portName, baudRate, Parity.None, 8, twoStopBits ? StopBits.Two : StopBits.One)
         {
             // CDC devices commonly ignore baud but some only talk once DTR is asserted.
-            DtrEnable = true,
+            DtrEnable = dtr,
             RtsEnable = true,
             Handshake = Handshake.None,
             ReadTimeout = SerialPort.InfiniteTimeout,

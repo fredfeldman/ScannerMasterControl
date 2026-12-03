@@ -244,7 +244,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
         else if (family != ScannerFamily.UnidenSds)
         {
-            session = new ScannerSession(() => ScannerFamily.CreateBridge(family, new SerialTransport(port!, baud))!);
+            session = new ScannerSession(() => ScannerFamily.CreateBridge(family, ScannerFamily.OpenSerial(family, port!, baud))!);
         }
         else
         {

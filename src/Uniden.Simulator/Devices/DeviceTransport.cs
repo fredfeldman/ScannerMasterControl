@@ -82,6 +82,9 @@ public static class SimulatedDevices
         "icom-civ" => new IcomDevice(scanner),
         "aor" => new AorDevice(scanner),
         "whistler" => new WhistlerDevice(scanner),
+        "kenwood" => new KenwoodDevice(scanner),
+        "yaesu" => new YaesuCatDevice(scanner),
+        "yaesu-5byte" => new YaesuBinaryDevice(scanner),
         _ => null,
     };
 }
