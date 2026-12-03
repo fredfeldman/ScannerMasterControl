@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.0 (2026-12-03)
 
 ### Scanner tab: an Options panel to keep the screen tidy
 - A new **Options** button beside **Disconnect** opens a panel with the scanner's settings grouped as **Audio** (Record calls, recordings folder, Listen, Decode APRS), **Call log** (Sticky calls), **Display** (Sticky display) and **Connection** (update interval). Press it again to close the panel.
