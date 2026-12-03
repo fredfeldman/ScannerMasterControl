@@ -36,8 +36,15 @@
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsTool, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="Tools folder" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox Width="220" Text="{Binding ToolsFolder}" AutomationProperties.Name="Tools folder"
-                             ToolTip="Where hackrf_sweep, rtl_power or soapy_power is. Leave empty to search PATH and the usual install folders." />
+                             ToolTip="Where hackrf.dll, hackrf_sweep, rtl_power or soapy_power is. Leave empty to search PATH and the usual install folders." />
                     <Button Content="…" Command="{Binding BrowseToolsCommand}" Margin="4,0,0,0" AutomationProperties.Name="Browse for the tools folder" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsHackrfNative, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
+                    <TextBlock Text="Device" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox Width="230" ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" AutomationProperties.Name="HackRF device"
+                              IsEnabled="{Binding IsIdle}" ToolTip="Which HackRF to use when more than one is plugged in" />
+                    <Button Content="Refresh" Command="{Binding RefreshDevicesCommand}" Margin="4,0,0,0" IsEnabled="{Binding IsIdle}"
+                            AutomationProperties.Name="Refresh HackRF devices" ToolTip="List the HackRFs plugged in now" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsHackrf, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
                     <TextBlock Text="LNA" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -68,7 +75,7 @@
         </StackPanel>
 
         <!-- Status line -->
-        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Opacity="0.85" TextWrapping="Wrap" AutomationProperties.Name="Status">
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Opacity="0.85" TextWrapping="Wrap">
             <Run Text="{Binding Status, Mode=OneWay}" />
             <Run Text="{Binding SourceHelp, Mode=OneWay}" Foreground="Gray" />
         </TextBlock>
@@ -107,7 +114,7 @@
                         <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="6,0,0,0" />
                     </WrapPanel>
                 </DockPanel>
-                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" AutomationProperties.Name="Summary" />
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" />
                 <DataGrid x:Name="CandidatesGrid" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}"
                           AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Extended"

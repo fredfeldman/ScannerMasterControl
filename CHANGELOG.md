@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: HackRF without hackrf_sweep
+- New source **HackRF**: sweeps through libhackrf directly, so `hackrf_sweep.exe` isn't needed (just `hackrf.dll`, from the HackRF tools, PothosSDR or radioconda). The results match hackrf_sweep's, as it uses the same FFT sizes, window and bands.
+- Choose which HackRF to use when several are plugged in (**Device**, **Refresh**).
+- If the HackRF is unplugged or stops sending, the sweep stops with a message instead of hanging. Firmware too old for sweeping (USB API before 1.04), a busy device and a missing driver or DLL each get their own message.
+- Receive only: the app declares no libhackrf transmit function, and a test fails if one is added. The RF amplifier is set off at every start unless **Amp** is ticked.
+- The old **HackRF (hackrf_sweep)** source is still there.
+- Not yet tried with a real HackRF.
+
 ## 1.8.0 (2026-12-03)
 
 ### Signal finder (SDR)

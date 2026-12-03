@@ -4,7 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Description>Signal finder: reads SDR sweeps (hackrf_sweep, rtl_power, soapy_power, CSV files, simulated), finds signals in use and matches them to a band plan. Receive only.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Signal finder: reads SDR sweeps (libhackrf, hackrf_sweep, rtl_power, soapy_power, CSV files, simulated), finds signals in use and matches them to a band plan. Receive only.</Description>
   </PropertyGroup>
 
   <ItemGroup>

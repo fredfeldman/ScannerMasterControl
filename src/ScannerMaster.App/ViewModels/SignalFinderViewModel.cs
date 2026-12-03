@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 using ScannerMaster.Core;
 using ScannerMaster.Sdr;
+using ScannerMaster.Sdr.HackRf;
 using Uniden.Simulator;
 
 namespace ScannerMaster.App.ViewModels;
@@ -52,7 +53,7 @@ public sealed partial class CandidateRow : ObservableObject
 }
 
 /// <summary>
-/// The "Signal finder" tab: sweeps a range with an SDR (hackrf_sweep, rtl_power, soapy_power), a recorded
+/// The "Signal finder" tab: sweeps a range with an SDR (libhackrf, hackrf_sweep, rtl_power, soapy_power), a recorded
 /// sweep CSV or a simulation; shows the spectrum and waterfall; lists the signals in use with how busy
 /// they are; and adds the chosen ones to a frequency list, from where they go to the scanner's SD card.
 /// </summary>
@@ -80,6 +81,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _thresholdDb = _s.ThresholdDb;
         _toolsFolder = _s.ToolsFolder;
         _csvFile = _s.CsvFile;
+        if (!string.IsNullOrWhiteSpace(_s.HackRfSerial)) Devices.Add(new HackRfDeviceInfo(_s.HackRfSerial, "HackRF"));
+        _device = Devices.FirstOrDefault(d => d is HackRfDeviceInfo) ?? AnyHackRf;
         _preset = Presets.FirstOrDefault(p => p.StartHz == (long)Math.Round(_startMHz * 1e6) && p.StopHz == (long)Math.Round(_stopMHz * 1e6));
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshCandidates(), Dispatcher.CurrentDispatcher);
     }
@@ -89,7 +92,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     public IReadOnlyList<SpectrumSourceChoice> Sources { get; } =
     [
-        new("hackrf", "HackRF (hackrf_sweep)", "Sweeps up to 6 GHz very fast. Needs hackrf_sweep from the HackRF tools."),
+        new("hackrf-native", "HackRF", "Sweeps 1 MHz-6 GHz very fast through libhackrf (hackrf.dll from the HackRF tools, PothosSDR or radioconda). Receive only."),
+        new("hackrf", "HackRF (hackrf_sweep)", "Runs hackrf_sweep from the HackRF tools and reads its output."),
         new("rtl", "RTL-SDR (rtl_power)", "Slower sweeps, 24-1766 MHz. Needs rtl_power from the rtl-sdr tools."),
         new("soapy", "SoapySDR (soapy_power)", "Any SoapySDR radio, such as a bladeRF, Airspy or SDRplay. Needs soapy_power."),
         new("csv", "Recorded sweep (CSV file)", "Replays a hackrf_sweep or rtl_power CSV recording."),
@@ -98,11 +102,45 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     public IReadOnlyList<BandPreset> Presets { get; } = BandPlan.UnitedStates.Presets;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTool), nameof(IsHackrf), nameof(IsCsv), nameof(SourceHelp))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTool), nameof(IsHackrf), nameof(IsHackrfNative), nameof(IsCsv), nameof(SourceHelp))]
     private SpectrumSourceChoice _source;
 
-    public bool IsTool => Source.Key is "hackrf" or "rtl" or "soapy";
-    public bool IsHackrf => Source.Key == "hackrf";
+    public bool IsTool => Source.Key is "hackrf-native" or "hackrf" or "rtl" or "soapy";
+    public bool IsHackrf => Source.Key is "hackrf-native" or "hackrf";
+    public bool IsHackrfNative => Source.Key == "hackrf-native";
+
+    // ------------------------------------------------------------------ HackRF device
+
+    public const string AnyHackRf = "First HackRF found";
+
+    /// <summary>"First HackRF found" and each HackRF plugged in (from the last Refresh).</summary>
+    public ObservableCollection<object> Devices { get; } = [AnyHackRf];
+
+    [ObservableProperty] private object? _device;
+
+    [RelayCommand]
+    private void RefreshDevices()
+    {
+        try
+        {
+            var found = HackRfSweepSource.ListDevices(NullIfEmpty(ToolsFolder));
+            var current = (Device as HackRfDeviceInfo)?.Serial;
+            Devices.Clear();
+            Devices.Add(AnyHackRf);
+            foreach (var d in found) Devices.Add(d);
+            Device = Devices.OfType<HackRfDeviceInfo>().FirstOrDefault(d => d.Serial == current) ?? (object)AnyHackRf;
+            Status = found.Count switch
+            {
+                0 => "No HackRF found. Plug it in and check its USB driver is installed (WinUSB, for example with Zadig).",
+                1 => $"Found {found[0]}.",
+                _ => $"Found {found.Count} HackRFs. Choose one, or leave \"{AnyHackRf}\".",
+            };
+        }
+        catch (Exception ex) when (ex is IOException)
+        {
+            Status = ex.Message;
+        }
+    }
     public bool IsCsv => Source.Key == "csv";
     public string SourceHelp => Source.Help;
 
@@ -253,7 +291,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         var bin = BinKHz * 1000;
         if (stop <= start) { error = "The stop frequency must be above the start."; return false; }
         if (bin < 1_000 || bin > 5_000_000) { error = "Choose a bin width between 1 kHz and 5 MHz."; return false; }
-        if (Source.Key == "hackrf" && (start < 1_000_000 || stop > 6_000_000_000)) { error = "A HackRF sweeps 1 MHz to 6 GHz."; return false; }
+        if (IsHackrf && (start < 1_000_000 || stop > 6_000_000_000)) { error = "A HackRF sweeps 1 MHz to 6 GHz."; return false; }
         if (Source.Key == "rtl" && (start < 24_000_000 || stop > 1_766_000_000)) { error = "An RTL-SDR covers about 24 to 1766 MHz."; return false; }
         var bins = (stop - start) / bin;
         if (bins > SpectrumGrid.MaxBins && Source.Key != "csv")
@@ -268,6 +306,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     private ISpectrumSource CreateSource() => Source.Key switch
     {
+        "hackrf-native" => new HackRfSweepSource((Device as HackRfDeviceInfo)?.Serial, NullIfEmpty(ToolsFolder)),
         "hackrf" => new SweepToolSource(SweepTool.HackrfSweep, NullIfEmpty(ToolsFolder)),
         "rtl" => new SweepToolSource(SweepTool.RtlPower, NullIfEmpty(ToolsFolder)),
         "soapy" => new SweepToolSource(SweepTool.SoapyPower, NullIfEmpty(ToolsFolder)),
@@ -295,6 +334,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _s.ThresholdDb = ThresholdDb;
         _s.ToolsFolder = ToolsFolder;
         _s.CsvFile = CsvFile;
+        _s.HackRfSerial = (Device as HackRfDeviceInfo)?.Serial ?? "";
         _app.Save();
     }
 
@@ -446,7 +486,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     [RelayCommand]
     private void BrowseTools()
     {
-        var dlg = new OpenFolderDialog { Title = "Folder with hackrf_sweep, rtl_power or soapy_power" };
+        var dlg = new OpenFolderDialog { Title = "Folder with hackrf.dll, hackrf_sweep, rtl_power or soapy_power" };
         if (dlg.ShowDialog() == true) ToolsFolder = dlg.FolderName;
     }
 

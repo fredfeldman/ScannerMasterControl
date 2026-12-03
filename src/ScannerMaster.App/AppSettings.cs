@@ -60,7 +60,7 @@ public sealed class WindowPlacement
 /// <summary>The Signal finder tab's choices and the frequencies the user ignores.</summary>
 public sealed class SignalFinderSettings
 {
-    public string Source { get; set; } = "Simulated";
+    public string Source { get; set; } = "sim";
     public double StartMHz { get; set; } = 136;
     public double StopMHz { get; set; } = 174;
     public double BinKHz { get; set; } = 5;
@@ -70,6 +70,7 @@ public sealed class SignalFinderSettings
     public double ThresholdDb { get; set; } = 10;
     public string ToolsFolder { get; set; } = "";
     public string CsvFile { get; set; } = "";
+    public string HackRfSerial { get; set; } = "";
     public List<long> IgnoredHz { get; set; } = [];
 }
 

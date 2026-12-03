@@ -23,6 +23,38 @@ public interface ISpectrumSource
     IAsyncEnumerable<SpectrumRow> ReadAsync(SweepSettings settings, CancellationToken ct);
 }
 
+/// <summary>Where SDR software (sweep programs, device DLLs) is usually installed on Windows.</summary>
+public static class SdrSoftware
+{
+    /// <summary>The user's folder (if set), then PATH, then the usual install folders; only ones that exist.</summary>
+    public static IEnumerable<string> Folders(string? userFolder)
+    {
+        var places = new List<string>();
+        if (!string.IsNullOrWhiteSpace(userFolder)) places.Add(userFolder);
+        places.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        places.AddRange([
+            Path.Combine(pf, "HackRF", "bin"), Path.Combine(pf, "PothosSDR", "bin"), Path.Combine(pf, "rtl-sdr"),
+            Path.Combine(pf, "bladeRF", "x64"), Path.Combine(home, "radioconda", "Library", "bin"), Path.Combine(home, "radioconda", "Scripts"),
+        ]);
+        foreach (var raw in places)
+        {
+            string dir;
+            try
+            {
+                dir = Path.GetFullPath(raw.Trim().Trim('"'));
+                if (!Directory.Exists(dir)) continue;
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            yield return dir;
+        }
+    }
+}
+
 /// <summary>The command-line sweep programs the app can run.</summary>
 public enum SweepTool { HackrfSweep, RtlPower, SoapyPower }
 
@@ -60,23 +92,10 @@ public sealed class SweepToolSource : ISpectrumSource
     public string? FindExe()
     {
         var exe = ExeName(_tool);
-        var places = new List<string>();
-        if (!string.IsNullOrWhiteSpace(_folder)) places.Add(_folder);
-        places.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
-        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        places.AddRange([
-            Path.Combine(pf, "HackRF", "bin"), Path.Combine(pf, "PothosSDR", "bin"), Path.Combine(pf, "rtl-sdr"),
-            Path.Combine(home, "radioconda", "Library", "bin"), Path.Combine(home, "radioconda", "Scripts"),
-        ]);
-        foreach (var dir in places)
+        foreach (var dir in SdrSoftware.Folders(_folder))
         {
-            try
-            {
-                var path = Path.Combine(dir.Trim().Trim('"'), exe);
-                if (File.Exists(path)) return path;
-            }
-            catch (ArgumentException) { }
+            var path = Path.Combine(dir, exe);
+            if (File.Exists(path)) return path;
         }
         return null;
     }
