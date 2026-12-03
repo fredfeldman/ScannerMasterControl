@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace ScannerMaster.Sdr.HackRf;
@@ -45,32 +44,16 @@ internal static unsafe class HackRfNative
     public const int SweepInterleaved = 1;
 
     /// <summary>Folder the user chose for SDR software; read when the DLL is first loaded.</summary>
-    public static string? Folder { get; set; }
+    public static string? Folder
+    {
+        get => SdrNative.Folder;
+        set => SdrNative.Folder = value;
+    }
 
     /// <summary>Where hackrf.dll was loaded from (null until loaded, or if the system found it).</summary>
-    public static string? LoadedFrom { get; private set; }
+    public static string? LoadedFrom => SdrNative.LoadedFrom(Lib);
 
-    static HackRfNative()
-    {
-        NativeLibrary.SetDllImportResolver(typeof(HackRfNative).Assembly, Resolve);
-    }
-
-    private static nint Resolve(string name, Assembly assembly, DllImportSearchPath? path)
-    {
-        if (name != Lib) return 0;
-        foreach (var dir in SdrSoftware.Folders(Folder))
-            foreach (var file in new[] { "hackrf.dll", "libhackrf.dll", "libhackrf.so.0", "libhackrf.dylib" })
-            {
-                var full = Path.Combine(dir, file);
-                // An absolute path is loaded with the DLL's own folder searched first for its dependencies (libusb, pthreads).
-                if (File.Exists(full) && NativeLibrary.TryLoad(full, out var handle))
-                {
-                    LoadedFrom = full;
-                    return handle;
-                }
-            }
-        return 0;   // fall back to the normal search
-    }
+    static HackRfNative() => SdrNative.EnsureResolver();
 
     [DllImport(Lib, EntryPoint = "hackrf_init", CallingConvention = CallingConvention.Cdecl)]
     public static extern int Init();

@@ -63,6 +63,9 @@ public sealed class SignalFinder
 
     public long RowsProcessed { get; private set; }
 
+    /// <summary>Total spectrum covered by the rows processed so far, for the sweep rate.</summary>
+    public double HzProcessed { get; private set; }
+
     /// <summary>A frequency the user already has (frequency lists, scanner favorites).</summary>
     public Func<long, bool>? IsKnown { get; set; }
 
@@ -92,6 +95,7 @@ public sealed class SignalFinder
             // A wide signal can be seen from a row whose range just misses its channel centre.
             foreach (var c in seen) c.Visit(true, row.Time);
             RowsProcessed++;
+            HzProcessed += row.EndHz - row.StartHz;
         }
     }
 

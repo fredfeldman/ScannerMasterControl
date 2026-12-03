@@ -2,7 +2,7 @@
 
 Use an SDR (HackRF One, bladeRF 2.0, and cheaply an RTL-SDR) to sweep a band, find frequencies that are in use, work out what each one is, and turn the good ones into scanner channels.
 
-> Status (2026-12-03): **phase 1** (`ScannerMaster.Sdr` and the Signal finder tab, released in 1.8.0) and **phase 2** (native HackRF through libhackrf) are built. They are tested with simulated sweeps, the tools' CSV format and synthetic HackRF blocks, but not yet with real hardware. Phases 3-5 are not started. Items marked **[verify]** come from documentation, not from hardware.
+> Status (2026-12-03): **phase 1** (`ScannerMaster.Sdr` and the Signal finder tab, released in 1.8.0) **phase 2** (native HackRF through libhackrf, released in 1.9.0) and **phase 3** (native bladeRF through libbladeRF) are built. They are tested with simulated sweeps, the tools' CSV format, synthetic HackRF blocks and a simulated bladeRF timeline, and checked against an installed libbladeRF 2.6.0 with no board attached. They are not yet tried with real hardware: the bladeRF settle time and real sweep rate still need measuring (the Signal finder shows MHz/s). Phases 4-5 are not started. Items marked **[verify]** come from documentation, not from hardware.
 
 ---
 

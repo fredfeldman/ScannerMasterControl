@@ -36,15 +36,15 @@
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsTool, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="Tools folder" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox Width="220" Text="{Binding ToolsFolder}" AutomationProperties.Name="Tools folder"
-                             ToolTip="Where hackrf.dll, hackrf_sweep, rtl_power or soapy_power is. Leave empty to search PATH and the usual install folders." />
+                             ToolTip="Where hackrf.dll, bladeRF.dll, hackrf_sweep, rtl_power or soapy_power is. Leave empty to search PATH and the usual install folders." />
                     <Button Content="…" Command="{Binding BrowseToolsCommand}" Margin="4,0,0,0" AutomationProperties.Name="Browse for the tools folder" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Visibility="{Binding IsHackrfNative, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
+                <StackPanel Orientation="Horizontal" Visibility="{Binding HasDevicePicker, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
                     <TextBlock Text="Device" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox Width="230" ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" AutomationProperties.Name="HackRF device"
-                              IsEnabled="{Binding IsIdle}" ToolTip="Which HackRF to use when more than one is plugged in" />
+                    <ComboBox Width="230" ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" AutomationProperties.Name="Device"
+                              IsEnabled="{Binding IsIdle}" ToolTip="Which radio to use when more than one is plugged in" />
                     <Button Content="Refresh" Command="{Binding RefreshDevicesCommand}" Margin="4,0,0,0" IsEnabled="{Binding IsIdle}"
-                            AutomationProperties.Name="Refresh HackRF devices" ToolTip="List the HackRFs plugged in now" />
+                            AutomationProperties.Name="Refresh devices" ToolTip="List the radios of this kind plugged in now" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsHackrf, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
                     <TextBlock Text="LNA" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -57,7 +57,7 @@
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsTool, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
                     <TextBlock Text="Gain" VerticalAlignment="Center" Margin="0,0,6,0"
                                Visibility="{Binding IsHackrf, Converter={StaticResource InverseBoolToVis}}" />
-                    <TextBox Width="40" Text="{Binding LnaDb}" AutomationProperties.Name="Gain dB"
+                    <TextBox Width="40" Text="{Binding LnaDb}" AutomationProperties.Name="Gain dB" ToolTip="Receiver gain in dB. bladeRF: about -15 to 60, start near 30. RTL-SDR and SoapySDR: the device's overall gain."
                              Visibility="{Binding IsHackrf, Converter={StaticResource InverseBoolToVis}}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsCsv, Converter={StaticResource BoolToVis}}">

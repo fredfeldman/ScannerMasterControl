@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: bladeRF
+- New source **bladeRF** (2.0 micro, or the original bladeRF): sweeps through libbladeRF (`bladeRF.dll`, from the bladeRF software, PothosSDR or radioconda). The bladeRF has no sweep mode, so the app steps it: quick-tune values are worked out once per frequency, retunes are scheduled at sample timestamps in batches, and each capture starts after a settle time, so no block mixes two tunings.
+- It uses the HackRF's band scheme (20 MS/s, the two 5 MHz bands either side of the tuned frequency), so both radios give the same rows, and the tuned frequency's DC spike never shows as a signal.
+- **Device** and **Refresh** now work for both the HackRF and the bladeRF.
+- The summary line shows the sweep rate (MHz/s or GHz/s).
+- If the bladeRF is unplugged or stops sending, the sweep stops with a message. A missing DLL, no device, the FPGA not loaded, firmware or FPGA too old for timed sweeps, and a frequency range the board can't tune each get their own message.
+- Receive only: only the receive channel is used, no libbladeRF transmit function is declared, and the test that guards the HackRF now covers the bladeRF too.
+- Not yet tried with a real bladeRF. It was checked against the installed libbladeRF 2.6.0 with no board plugged in.
+
 ## 1.9.0 (2026-12-03)
 
 ### Signal finder: HackRF without hackrf_sweep

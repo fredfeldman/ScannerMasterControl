@@ -71,6 +71,7 @@ public sealed class SignalFinderSettings
     public string ToolsFolder { get; set; } = "";
     public string CsvFile { get; set; } = "";
     public string HackRfSerial { get; set; } = "";
+    public string BladeRfSerial { get; set; } = "";
     public List<long> IgnoredHz { get; set; } = [];
 }
 

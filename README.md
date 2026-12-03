@@ -69,6 +69,7 @@ The **Signal finder** tab sweeps a band with a software-defined radio and lists 
 1. Choose a **Source**:
    - **HackRF**: sweeps 1 MHz-6 GHz very quickly through libhackrf. Needs `hackrf.dll`, which comes with the [HackRF tools](https://github.com/greatscottgadgets/hackrf/releases), PothosSDR or radioconda, and the HackRF's USB driver. With several HackRFs plugged in, press **Refresh** and choose one under **Device**. Its firmware must be recent enough to sweep (USB API 1.04 or later).
    - **HackRF (hackrf_sweep)**: runs `hackrf_sweep` from the HackRF tools instead.
+   - **bladeRF**: a bladeRF 2.0 micro (about 63 MHz-6 GHz) or an original bladeRF (about 293 MHz-3.8 GHz) through libbladeRF. Needs `bladeRF.dll`, which comes with the [bladeRF software](https://www.nuand.com/win_installers/) (installed to `C:\Program Files\bladeRF\x64`), PothosSDR or radioconda, and the FPGA image loaded (the Nuand installer sets that up). Use **Gain** (about -15 to 60 dB; start near 30). **Device** and **Refresh** pick one when several are plugged in.
    - **RTL-SDR**: needs `rtl_power` from the rtl-sdr tools. About 24-1766 MHz, slower.
    - **SoapySDR**: needs `soapy_power` (from the PothosSDR or radioconda installs). Works with any SoapySDR radio, such as a bladeRF, Airspy or SDRplay.
    - **Recorded sweep (CSV file)**: replays a `hackrf_sweep` or `rtl_power` CSV.
@@ -76,7 +77,7 @@ The **Signal finder** tab sweeps a band with a software-defined radio and lists 
 
    The app looks for the DLL or program in **Tools folder** if you set one, then on PATH, then in the usual install folders.
 2. Pick a **Band** (or type the range in MHz) and a bin width. Bins of 5 kHz or less separate neighbouring channels; wider bins sweep faster.
-3. Press **Start**. The top pane shows the latest sweep (blue), the average (green) and the max hold (orange), with a waterfall below. Marks along the top are the found signals: green new, blue already in one of your lists, grey ignored. Click one to select it.
+3. Press **Start**. The summary line under the list shows the sweep rate. The top pane shows the latest sweep (blue), the average (green) and the max hold (orange), with a waterfall below. Marks along the top are the found signals: green new, blue already in one of your lists, grey ignored. Click one to select it.
 4. **Found signals** lists each signal on its channel, with a suggested name, band, mode, bandwidth, peak, SNR, hits, how busy it is and time on air. Hints say if it looks like broadcast, a control channel or carrier, or voice traffic. Let it run for a while: busy channels show up quickly, quiet ones need minutes.
 
 | Task | How |
@@ -205,7 +206,7 @@ For every type, calls are logged and recorded, and APRS can be decoded, from lin
 The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network. The following are **not yet confirmed on hardware**:
 - SDS200 network audio. The scanner tested refused RTSP after its first connection; the client is tested against a simulated server.
 - Line-in recording on real scanner audio.
-- The Signal finder with real SDR hardware (HackRF, RTL-SDR, SoapySDR). It is tested with simulated sweeps, the tools' CSV format, and synthetic HackRF sweep data.
+- The Signal finder with real SDR hardware (HackRF, bladeRF, RTL-SDR, SoapySDR). It is tested with simulated sweeps, the tools' CSV format, synthetic HackRF sweep data, and a simulated bladeRF timeline.
 - APRS decoding on real scanner audio. The decoder is tested with generated signals, including noise, de-emphasis and 8 kHz audio.
 - An SDS100, and every non-SDS scanner type (see [Supported scanners](#supported-scanners)).
 - Key codes other than Func.
