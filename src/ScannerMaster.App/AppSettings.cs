@@ -103,6 +103,15 @@ public sealed class SignalFinderSettings
     /// <summary>Repeat only between these times of day ("22:00", "06:00"); empty for any time.</summary>
     public string RepeatFrom { get; set; } = "";
     public string RepeatTo { get; set; } = "";
+
+    /// <summary>Alerts: a Windows notification for new signals and for continuous ones that go quiet.</summary>
+    public bool AlertNew { get; set; }
+    public bool AlertGone { get; set; }
+    public bool AlertSound { get; set; }
+    public double AlertMinSnrDb { get; set; } = 15;
+
+    /// <summary>Band names to alert on, comma separated; empty for all.</summary>
+    public string AlertBands { get; set; } = "";
 }
 
 public sealed class AppSettings

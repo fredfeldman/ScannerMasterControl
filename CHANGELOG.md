@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: alerts
+- A new **Alerts** row. **New signals** shows a Windows notification when a sweep finds a signal that isn't in your lists and isn't ignored. **Gone quiet** shows one when a signal that was on all the time (a control channel, a link) has been off for 2 minutes, and again when it's back. Both are off by default.
+- **SNR at least** (default 15 dB) and **bands** (band names from the Band column, separated by commas, such as "800 MHz, UHF"; empty for all) keep the alerts down to what matters. A signal has to be seen 3 times before it counts as new.
+- Each frequency alerts once, even across repeated sweeps, until **Reset**. Alerts within 15 seconds are gathered into one notification ("3 new signals: 851.0625, 851.1625, 851.2125 MHz").
+- With **Repeat**, each run also alerts on what's new or gone since the run before.
+- The notification comes from a tray icon that's there only while alerts are on. Clicking it brings the window back on the Signal finder tab. The taskbar button flashes, and **Sound** plays the Windows exclamation sound. A log beside the row keeps every alert, newest first.
+
 ## 1.19.0 (2026-12-03)
 
 ### Signal finder: control channels and possible trunked systems

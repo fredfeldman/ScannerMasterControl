@@ -136,6 +136,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _everyMinutes = _s.RepeatEveryMinutes;
         _repeatFrom = _s.RepeatFrom;
         _repeatTo = _s.RepeatTo;
+        _alertNew = _s.AlertNew;
+        _alertGone = _s.AlertGone;
+        _alertSound = _s.AlertSound;
+        _alertMinSnrDb = _s.AlertMinSnrDb;
+        _alertBands = _s.AlertBands;
+        _notifier = new AlertNotifier(ShowTab) { Enabled = _alertNew || _alertGone };
+        _alerts.Rules = AlertRulesNow();
         ResetDevices();
         _bandPlan = BandPlan.UnitedStates;
         var problems = LoadBandPlans();
@@ -544,6 +551,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _all.Clear();
         Candidates.Clear();
         ResetComparison();
+        _alerts.NewSweep();
         OverloadWarning = "";
         IsRunning = true;
         RefreshCompareTargets();
@@ -798,6 +806,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             line += $" · {r.Count(ChangeKind.New)} new, {r.Count(ChangeKind.Gone)} gone, {r.Count(ChangeKind.Changed)} changed since {c.Started:HH:mm}";
         if (failure is not null) line += $" · {failure}";
         AddRunLine(line);
+        RunChangeAlert();
         if (_sweepId is { } id) _previousRunId = id;
         if (!IsRepeating || _schedule is not { } schedule) return;
         _nextRun = schedule.NextStart(_runStarted, ended);
@@ -810,6 +819,125 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         RepeatRuns.Insert(0, line);
         while (RepeatRuns.Count > 500) RepeatRuns.RemoveAt(RepeatRuns.Count - 1);
         SelectedRun = line;
+    }
+
+    // ------------------------------------------------------------------ alerts
+
+    /// <summary>Alert on new signals (not in a list, not ignored) and on continuous ones that go quiet.</summary>
+    [ObservableProperty] private bool _alertNew;
+    [ObservableProperty] private bool _alertGone;
+    [ObservableProperty] private bool _alertSound;
+    [ObservableProperty] private double _alertMinSnrDb;
+
+    /// <summary>Band names to alert on, comma separated; empty for all.</summary>
+    [ObservableProperty] private string _alertBands;
+
+    /// <summary>Every alert, newest first.</summary>
+    public ObservableCollection<string> AlertLog { get; } = [];
+    [ObservableProperty] private string? _selectedAlert;
+
+    private readonly AlertNotifier _notifier;
+    private readonly SignalAlerts _alerts = new();
+    private readonly List<SignalAlert> _pendingAlerts = [];
+    private DateTime _lastNotified;
+
+    /// <summary>The shortest time between two notifications; alerts in between are gathered into the next one.</summary>
+    private static readonly TimeSpan NotifyEvery = TimeSpan.FromSeconds(15);
+
+    partial void OnAlertNewChanged(bool value) => AlertSettingsChanged(value);
+    partial void OnAlertGoneChanged(bool value) => AlertSettingsChanged(value);
+    partial void OnAlertSoundChanged(bool value) => AlertSettingsChanged(false);
+    partial void OnAlertMinSnrDbChanged(double value) => AlertSettingsChanged(false);
+    partial void OnAlertBandsChanged(string value) => AlertSettingsChanged(false);
+
+    private AlertRules AlertRulesNow() =>
+        new(AlertNew, AlertGone, AlertMinSnrDb, AlertRules.ParseBands(AlertBands));
+
+    private void AlertSettingsChanged(bool switchedOn)
+    {
+        _s.AlertNew = AlertNew;
+        _s.AlertGone = AlertGone;
+        _s.AlertSound = AlertSound;
+        _s.AlertMinSnrDb = AlertMinSnrDb;
+        _s.AlertBands = AlertBands;
+        _app.Save();
+        _notifier.Enabled = AlertNew || AlertGone;
+        _alerts.Rules = AlertRulesNow();
+        // Switched on mid-sweep: what's already found isn't news.
+        if (switchedOn && Finder is { } f && IsRunning)
+        {
+            DateTime? last;
+            lock (f.SyncRoot) last = f.LastRowTime;
+            _alerts.Check(f.Snapshot(), last ?? DateTime.Now);
+        }
+    }
+
+    private void CheckAlerts(IReadOnlyList<CandidateInfo> snapshot, DateTime now)
+    {
+        foreach (var a in _alerts.Check(snapshot, now))
+        {
+            _pendingAlerts.Add(a);
+            AddAlertLine(a.ToString());
+        }
+        if (_pendingAlerts.Count > 0 && DateTime.UtcNow - _lastNotified >= NotifyEvery)
+        {
+            var (title, text) = SignalAlerts.Describe(_pendingAlerts);
+            _pendingAlerts.Clear();
+            Notify(title, text);
+        }
+    }
+
+    /// <summary>After a scheduled run: one alert for what's new or gone since the run before (within the alert rules).</summary>
+    private void RunChangeAlert()
+    {
+        if (!(AlertNew || AlertGone) || Comparing is not { } other || _lastComparison is not { } result) return;
+        var rules = _alerts.Rules;
+        var news = AlertNew ? result.Changes.Where(c => c.Kind == ChangeKind.New && c.After is { } x && rules.Watches(x.Info)).ToList() : [];
+        var gone = AlertGone ? result.Changes.Where(c => c.Kind == ChangeKind.Gone && c.Before is { } x && rules.Watches(x.Info)).ToList() : [];
+        if (news.Count + gone.Count == 0) return;
+        string List(List<SignalChange> l) => string.Join(", ", l.Take(5).Select(c => TrunkedSystem.Mhz(c.ChannelHz))) + (l.Count > 5 ? $" and {l.Count - 5} more" : "") + " MHz";
+        var parts = new List<string>();
+        if (news.Count > 0) parts.Add($"{news.Count} new: {List(news)}");
+        if (gone.Count > 0) parts.Add($"{gone.Count} gone: {List(gone)}");
+        var text = $"Since the sweep of {other.Started:HH:mm}: {string.Join(". ", parts)}.";
+        AddAlertLine($"{DateTime.Now:HH:mm:ss} run {_runNumber}: {string.Join(", ", parts)}");
+        _pendingAlerts.Clear();
+        Notify($"Repeat run {_runNumber}: signals changed", text);
+    }
+
+    private void Notify(string title, string text)
+    {
+        _lastNotified = DateTime.UtcNow;
+        _notifier.Show(title, text, AlertSound);
+    }
+
+    private void AddAlertLine(string line)
+    {
+        AlertLog.Insert(0, line);
+        while (AlertLog.Count > 500) AlertLog.RemoveAt(AlertLog.Count - 1);
+        SelectedAlert = line;
+    }
+
+    /// <summary>Forgets which signals were already announced, so they can alert again.</summary>
+    [RelayCommand]
+    private void ResetAlerts()
+    {
+        _alerts.Forget();
+        _pendingAlerts.Clear();
+        AlertLog.Clear();
+        SelectedAlert = null;
+        Status = "Alerts reset: every new signal can alert again.";
+    }
+
+    /// <summary>Brings the window to the front on this tab (a notification was clicked).</summary>
+    private void ShowTab()
+    {
+        if (Application.Current?.MainWindow is { } w)
+        {
+            if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+            w.Activate();
+        }
+        _main.SelectedTab = this;
     }
 
     // ------------------------------------------------------------------ the grid
@@ -853,6 +981,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         {
             OverloadWarning = f.Overload?.Message ?? "";
             if (++_saveTick % 10 == 0) SaveRows(null);
+            if (AlertNew || AlertGone) CheckAlerts(snapshot, last ?? DateTime.Now);
         }
     }
 
@@ -1608,6 +1737,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _listenCts?.Cancel();
         _refresh.Stop();
         _scheduleTimer.Stop();
+        _notifier.Dispose();
         _cts?.Cancel();
         _cts?.Dispose();
     }

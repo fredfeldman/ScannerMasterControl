@@ -97,6 +97,25 @@
                 <ComboBox Width="460" Margin="10,0,0,0" ItemsSource="{Binding RepeatRuns}" SelectedItem="{Binding SelectedRun}" AutomationProperties.Name="Repeat runs"
                           ToolTip="What each run found, newest first. Open a run under Saved sweeps to see its signals." />
             </WrapPanel>
+            <WrapPanel Margin="0,6,0,0">
+                <TextBlock Text="Alerts:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <CheckBox Content="New signals" IsChecked="{Binding AlertNew}" VerticalAlignment="Center"
+                          ToolTip="A Windows notification when a sweep finds a signal that isn't in your lists and isn't ignored. Each frequency alerts once, until Reset." />
+                <CheckBox Content="Gone quiet" IsChecked="{Binding AlertGone}" VerticalAlignment="Center" Margin="10,0,0,0"
+                          ToolTip="A notification when a signal that was on all the time (a control channel, a link) has been off for 2 minutes, and again when it's back. With Repeat, also what's new or gone since the run before." />
+                <CheckBox Content="Sound" IsChecked="{Binding AlertSound}" VerticalAlignment="Center" Margin="10,0,0,0"
+                          ToolTip="Play the Windows exclamation sound with each notification" />
+                <TextBlock Text="SNR at least" VerticalAlignment="Center" Margin="12,0,6,0" />
+                <TextBox Width="40" Text="{Binding AlertMinSnrDb, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Alert minimum SNR dB"
+                         ToolTip="Leave out signals weaker than this many dB above the noise" />
+                <TextBlock Text="dB, bands" VerticalAlignment="Center" Margin="6,0" />
+                <TextBox Width="160" Text="{Binding AlertBands, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Alert bands"
+                         ToolTip="Band names from the Band column to alert on, separated by commas (such as 800 MHz, UHF). Leave empty for every band." />
+                <Button Content="Reset" Command="{Binding ResetAlertsCommand}" Margin="8,0,0,0" AutomationProperties.Name="Reset alerts"
+                        ToolTip="Forget which signals have already alerted, and clear the alert log" />
+                <ComboBox Width="460" Margin="10,0,0,0" ItemsSource="{Binding AlertLog}" SelectedItem="{Binding SelectedAlert}" AutomationProperties.Name="Alert log"
+                          ToolTip="Every alert, newest first" />
+            </WrapPanel>
             <Border Margin="0,6,0,0" Padding="8,4" CornerRadius="3" Background="#40FF8C00" BorderBrush="#C0FF8C00" BorderThickness="1"
                     Visibility="{Binding HasOverload, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="{Binding OverloadWarning}" TextWrapping="Wrap" AutomationProperties.Name="Overload warning" />
