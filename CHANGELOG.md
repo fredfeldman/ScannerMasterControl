@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.19.0 (2026-12-03)
 
 ### Signal finder: control channels and possible trunked systems
 - Signals that are on almost all the time are now sorted out in the **Hint** column. **Likely a trunking control channel** means steady in level, 6-30 kHz wide and in a land-mobile band. **A birdie or a carrier?** means narrower than a voice channel. **Data, paging or a repeater carrier?** covers the rest, and weather radio counts as a continuous broadcast.
