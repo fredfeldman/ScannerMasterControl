@@ -132,6 +132,9 @@
                         <CheckBox Content="New only" IsChecked="{Binding NewOnly}" VerticalAlignment="Center"
                                   ToolTip="Hide signals already in one of your frequency lists" />
                         <CheckBox Content="Hide ignored" IsChecked="{Binding HideIgnored}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        <TextBlock Text="Show" VerticalAlignment="Center" Margin="12,0,6,0" />
+                        <ComboBox Width="200" ItemsSource="{Binding ShowChoices}" SelectedItem="{Binding Show}" AutomationProperties.Name="Show"
+                                  ToolTip="All signals; only those on almost all the time; only the likely trunking control channels; or one possible trunked system (its control channel and the channels that come and go near it), ready to select and add to a list" />
                         <TextBlock Text="Add to" VerticalAlignment="Center" Margin="16,0,6,0" />
                         <ComboBox Width="200" ItemsSource="{Binding AddTargets}" SelectedItem="{Binding AddTarget}" AutomationProperties.Name="Add to list" />
                         <Button Content="Add to list" Command="{Binding AddToListCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0"
@@ -188,6 +191,9 @@
                             ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
                 </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" />
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding SystemsSummary}" Foreground="#FF6FA8FF" Margin="0,4,0,0" TextWrapping="Wrap"
+                           Visibility="{Binding HasSystems, Converter={StaticResource BoolToVis}}"
+                           ToolTip="A likely control channel is on all the time, at a steady level, 6-30 kHz wide, in a land-mobile band. The other channels are signals that come and go in the same band near it. Confirm with Listen on scanner: a control channel is digital and never stops." />
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding ComparisonSummary}" Foreground="#FF6FA8FF" Margin="0,4,0,0" TextWrapping="Wrap"
                            Visibility="{Binding IsComparing, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Comparison summary" />
                 <!-- The selected signal's on-air history -->
@@ -253,6 +259,8 @@
                         <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="70" IsReadOnly="True" />
                         <DataGridTextColumn Header="Change" Binding="{Binding Change, Mode=OneWay}" Width="150" IsReadOnly="True"
                                             Visibility="{Binding Source={x:Reference CompareProxy}, Path=DataContext.IsComparing, Converter={StaticResource BoolToVis}}" />
+                        <DataGridTextColumn Header="System" Binding="{Binding System, Mode=OneWay}" Width="135" IsReadOnly="True"
+                                            Visibility="{Binding Source={x:Reference CompareProxy}, Path=DataContext.HasSystems, Converter={StaticResource BoolToVis}}" />
                         <DataGridTextColumn Header="Band" Binding="{Binding Band, Mode=OneWay}" Width="100" IsReadOnly="True" />
                         <DataGridTextColumn Header="Mode" Binding="{Binding Modulation, Mode=OneWay}" Width="62" IsReadOnly="True" />
                         <DataGridTextColumn Header="Tone" Binding="{Binding Tone}" Width="100" />

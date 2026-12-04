@@ -79,6 +79,7 @@ public sealed class SignalStore : IDisposable
         // Added in 1.14: on-air periods and the time watched.
         AddColumn("signals", "activity", "BLOB");
         AddColumn("signals", "revisit_s", "REAL NOT NULL DEFAULT 0");
+        AddColumn("signals", "level_spread_db", "REAL NOT NULL DEFAULT -1");
         AddColumn("sweeps", "first_row", "TEXT");
         AddColumn("sweeps", "last_row", "TEXT");
     }
@@ -163,19 +164,19 @@ public sealed class SignalStore : IDisposable
                 ins.Transaction = tx;
                 ins.CommandText = """
                     INSERT OR REPLACE INTO signals (sweep_id, channel_hz, measured_hz, bandwidth_hz, peak_db, snr_db, first_seen, last_seen, hits, on_visits,
-                        visits, on_time_s, band, service, modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s)
+                        visits, on_time_s, band, service, modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s, level_spread_db)
                     VALUES ($id, $ch, $meas, $bw, $peak, $snr, $first, $last, $hits, $on, $visits, $ontime, $band, $service, $mod, $sugg, $hint, $status,
-                        $name, $tone, $heard, $digital, $clip, $activity, $revisit);
+                        $name, $tone, $heard, $digital, $clip, $activity, $revisit, $spread);
                     """;
                 string[] names = ["$id", "$ch", "$meas", "$bw", "$peak", "$snr", "$first", "$last", "$hits", "$on", "$visits", "$ontime", "$band", "$service",
-                    "$mod", "$sugg", "$hint", "$status", "$name", "$tone", "$heard", "$digital", "$clip", "$activity", "$revisit"];
+                    "$mod", "$sugg", "$hint", "$status", "$name", "$tone", "$heard", "$digital", "$clip", "$activity", "$revisit", "$spread"];
                 var p = names.Select(n => ins.Parameters.Add(new SqliteParameter { ParameterName = n })).ToArray();
                 foreach (var s in signals)
                 {
                     var c = s.Info;
                     object?[] values = [sweepId, c.ChannelHz, c.MeasuredHz, c.BandwidthHz, c.PeakDb, c.SnrDb, Iso(c.FirstSeen), Iso(c.LastSeen), c.Hits, c.OnVisits,
                         c.Visits, c.OnTime.TotalSeconds, c.Band, c.Service, c.Modulation, c.SuggestedName, c.Hint, c.Status.ToString(),
-                        s.Name, s.Tone, s.Heard, s.Digital ? 1 : 0, s.ClipPath, EncodePeriods(c.Periods), c.Revisit.TotalSeconds];
+                        s.Name, s.Tone, s.Heard, s.Digital ? 1 : 0, s.ClipPath, EncodePeriods(c.Periods), c.Revisit.TotalSeconds, c.LevelSpreadDb];
                     for (var i = 0; i < p.Length; i++) p[i].Value = values[i] ?? DBNull.Value;
                     ins.ExecuteNonQuery();
                     count++;
@@ -226,7 +227,7 @@ public sealed class SignalStore : IDisposable
             using var cmd = _db.CreateCommand();
             cmd.CommandText = """
                 SELECT channel_hz, measured_hz, bandwidth_hz, peak_db, snr_db, first_seen, last_seen, hits, on_visits, visits, on_time_s, band, service,
-                       modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s
+                       modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s, level_spread_db
                 FROM signals WHERE sweep_id = $id ORDER BY channel_hz;
                 """;
             cmd.Parameters.AddWithValue("$id", sweepId);
@@ -241,6 +242,7 @@ public sealed class SignalStore : IDisposable
                 {
                     Periods = DecodePeriods(r.IsDBNull(22) ? null : (byte[])r.GetValue(22)),
                     Revisit = TimeSpan.FromSeconds(r.GetDouble(23)),
+                    LevelSpreadDb = (float)r.GetDouble(24),
                 };
                 list.Add(new SavedSignal(info, r.GetString(17), r.GetString(18), r.GetString(19), r.GetInt32(20) != 0, r.IsDBNull(21) ? null : r.GetString(21)));
             }

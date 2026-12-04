@@ -32,6 +32,9 @@ public sealed record CandidateInfo(
 
     /// <summary>About how often the sweep came back to it (its time between visits), so a single sighting can be drawn as one pass.</summary>
     public TimeSpan Revisit { get; init; }
+
+    /// <summary>How much its level varied while on (standard deviation of the peaks seen, dB); -1 when not known.</summary>
+    public float LevelSpreadDb { get; init; } = -1;
 }
 
 /// <summary>Detection settings.</summary>
@@ -208,7 +211,7 @@ public sealed class SignalFinder
         {
             return _candidates.Where(c => c.OnVisits >= Settings.MinOnVisits)
                 .Select(c => c.Info(IsIgnored?.Invoke(c.ChannelHz) == true ? CandidateStatus.Ignored
-                    : IsKnown?.Invoke(c.ChannelHz) == true ? CandidateStatus.Known : CandidateStatus.New))
+                    : IsKnown?.Invoke(c.ChannelHz) == true ? CandidateStatus.Known : CandidateStatus.New, Sweep.BinHz))
                 .ToList();
         }
     }
@@ -225,6 +228,8 @@ public sealed class SignalFinder
         private double _measured;
         private double _bandwidth;
         private float _peak = float.MinValue, _floor = float.NaN;
+        private int _levels;
+        private double _levelMean, _levelM2;   // Welford's running mean and spread of the peaks seen
         private DateTime _first, _last, _onSince;
         private bool _isOn;
         private TimeSpan _onTime;
@@ -240,6 +245,10 @@ public sealed class SignalFinder
             _measured = n == 0 ? d.CenterHz : (_measured * n + d.CenterHz) / (n + 1);
             _bandwidth = n == 0 ? d.BandwidthHz : (_bandwidth * n + d.BandwidthHz) / (n + 1);
             _peak = Math.Max(_peak, d.PeakDb);
+            _levels++;
+            var delta = d.PeakDb - _levelMean;
+            _levelMean += delta / _levels;
+            _levelM2 += delta * (d.PeakDb - _levelMean);
             if (!float.IsNaN(floor)) _floor = floor;
             _last = time;
         }
@@ -264,20 +273,21 @@ public sealed class SignalFinder
             _isOn = on;
         }
 
-        public CandidateInfo Info(CandidateStatus status)
+        public CandidateInfo Info(CandidateStatus status, double binHz)
         {
             var duty = _visits == 0 ? 0 : OnVisits / (double)_visits;
-            var hint = _bandwidth >= 150_000 ? "Wideband: broadcast FM or TV?"
-                : _visits >= 10 && duty >= 0.9 ? "Continuous: control channel, data or a carrier?"
-                : _hits >= 3 && duty < 0.5 ? "Comes and goes: voice traffic?"
-                : "";
             var mod = _bandwidth >= 150_000 ? "WFM" : modulation;
-            return new CandidateInfo(ChannelHz, (long)Math.Round(_measured), _bandwidth, _peak, float.IsNaN(_floor) ? 0 : _peak - _floor,
-                _first, _last, _hits, OnVisits, _visits, _onTime, _isOn, band, service, mod, name, hint, status)
+            var info = new CandidateInfo(ChannelHz, (long)Math.Round(_measured), _bandwidth, _peak, float.IsNaN(_floor) ? 0 : _peak - _floor,
+                _first, _last, _hits, OnVisits, _visits, _onTime, _isOn, band, service, mod, name, "", status)
             {
                 Periods = _activity.ToArray(),
                 Revisit = _visits > 1 ? (_lastVisit - _firstVisit) / (_visits - 1) : TimeSpan.Zero,
+                LevelSpreadDb = _levels >= 2 ? (float)Math.Sqrt(_levelM2 / (_levels - 1)) : -1,
             };
+            var hint = _bandwidth >= 150_000 ? "Wideband: broadcast FM or TV?"
+                : ContinuousSignals.Hint(ContinuousSignals.Classify(info, binHz))
+                ?? (_hits >= 3 && duty < 0.5 ? "Comes and goes: voice traffic?" : "");
+            return info with { Hint = hint };
         }
     }
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: control channels and possible trunked systems
+- Signals that are on almost all the time are now sorted out in the **Hint** column. **Likely a trunking control channel** means steady in level, 6-30 kHz wide and in a land-mobile band. **A birdie or a carrier?** means narrower than a voice channel. **Data, paging or a repeater carrier?** covers the rest, and weather radio counts as a continuous broadcast.
+- Each likely control channel is grouped with the signals that come and go near it in the same band (within 1 MHz below 300 MHz, 2 MHz up to 600 MHz, 5 MHz above) as a **possible trunked system**. Control channels close together in one band count as one system. A new **System** column says which system a signal is in ("System 1 control", "System 1"), and a blue line under the grid lists the systems.
+- A new **Show** list narrows the grid to **Continuous only**, **Likely control channels** or one system, ready to select and add to a list. The CSV export has a System column.
+- How much each signal's level varies is now measured and kept with saved sweeps. Sweeps saved before this get their hints worked out again when opened.
+- With bins of 5 kHz or more, a carrier that falls across two bins can look as wide as a control channel. **Listen on scanner** tells them apart: a control channel is digital and never stops.
+
 ## 1.18.0 (2026-12-03)
 
 ### Signal finder: repeat sweeps on a schedule

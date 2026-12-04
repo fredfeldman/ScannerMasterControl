@@ -84,6 +84,9 @@ public sealed partial class CandidateRow : ObservableObject
     /// <summary>How it differs from the sweep it's compared with ("New", "Gone", "Busier: …"), or "".</summary>
     [ObservableProperty] private string _change = "";
 
+    /// <summary>The possible trunked system it belongs to ("System 1 control", "System 1"), or "".</summary>
+    [ObservableProperty] private string _system = "";
+
     /// <summary>A signal of the earlier sweep that this one doesn't have (shown greyed while comparing).</summary>
     public bool IsGhost { get; init; }
 
@@ -389,6 +392,71 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private bool _newOnly;
     [ObservableProperty] private bool _hideIgnored = true;
     partial void OnNewOnlyChanged(bool value) => ApplyFilter();
+
+    // ------------------------------------------------------------------ continuous signals and trunked systems
+
+    public const string ShowAll = "All signals";
+    public const string ShowContinuous = "Continuous only";
+    public const string ShowControl = "Likely control channels";
+
+    /// <summary>What the grid shows: everything, the continuous signals, the likely control channels, or one possible system.</summary>
+    public ObservableCollection<string> ShowChoices { get; } = [ShowAll, ShowContinuous, ShowControl];
+    [ObservableProperty] private string? _show = ShowAll;
+    private bool _updatingShow;
+    partial void OnShowChanged(string? value)
+    {
+        if (!_updatingShow) ApplyFilter();
+    }
+
+    /// <summary>The possible trunked systems found ("System 1 (800 MHz): control 851.0125, 3 other channels · …"), or "".</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSystems))] private string _systemsSummary = "";
+    public bool HasSystems => SystemsSummary.Length > 0;
+
+    private IReadOnlyList<TrunkedSystem> _systems = [];
+
+    /// <summary>Works out the likely control channels and the systems around them for the rows shown now.</summary>
+    private void UpdateSystems()
+    {
+        var binHz = CurrentRange?.BinHz ?? 5_000;
+        _systems = ContinuousSignals.FindSystems(_all.Select(r => r.Info).ToList(), binHz);
+        var byHz = new Dictionary<long, string>();
+        foreach (var sys in _systems)
+        {
+            foreach (var hz in sys.VoiceHz) byHz[hz] = sys.Name;
+            foreach (var hz in sys.ControlHz) byHz[hz] = $"{sys.Name} control";
+        }
+        foreach (var r in _all) r.System = byHz.GetValueOrDefault(r.ChannelHz, "");
+        SystemsSummary = _systems.Count == 0 ? ""
+            : $"Possible trunked system{(_systems.Count == 1 ? "" : "s")}: {string.Join(" · ", _systems.Select(x => x.Describe()))}";
+
+        // Offer each system under Show; rebuild only when they change, so an open list isn't disturbed every second.
+        var names = _systems.Select(x => x.ToString()).ToList();
+        if (!ShowChoices.Skip(3).SequenceEqual(names))
+        {
+            var keep = Show ?? ShowAll;
+            _updatingShow = true;
+            try
+            {
+                while (ShowChoices.Count > 3) ShowChoices.RemoveAt(3);
+                foreach (var n in names) ShowChoices.Add(n);
+                // A system renumbered or gone: keep showing its number if there is one, else everything.
+                var number = keep.StartsWith("System ", StringComparison.Ordinal) ? keep.Split(':')[0] : null;
+                Show = ShowChoices.FirstOrDefault(c => c == keep) ?? ShowChoices.FirstOrDefault(c => number is not null && c.Split(':')[0] == number) ?? ShowAll;
+            }
+            finally
+            {
+                _updatingShow = false;
+            }
+        }
+    }
+
+    private bool Wanted(CandidateRow r) => Show switch
+    {
+        null or ShowAll => true,
+        ShowContinuous => ContinuousSignals.IsContinuous(r.Info),
+        ShowControl => r.System.EndsWith(" control", StringComparison.Ordinal),
+        _ => _systems.FirstOrDefault(x => x.ToString() == Show) is { } sys && sys.Contains(r.ChannelHz),
+    };
     partial void OnHideIgnoredChanged(bool value) => ApplyFilter();
 
     [ObservableProperty] private CandidateRow? _selectedCandidate;
@@ -1018,7 +1086,9 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         Candidates.Clear();
         foreach (var x in saved)
         {
-            _all.Add(new CandidateRow(x.Info with { Status = StatusOf(x.Info.ChannelHz) })
+            // Sweeps saved before the continuous signals were sorted out keep their old hint until worked out again here.
+            var hint = ContinuousSignals.Hint(ContinuousSignals.Classify(x.Info, sweep.BinHz)) ?? x.Info.Hint;
+            _all.Add(new CandidateRow(x.Info with { Status = StatusOf(x.Info.ChannelHz), Hint = hint })
             {
                 Name = x.Name, Tone = x.Tone, Heard = x.Heard, Digital = x.Digital, Listened = x.ClipPath is not null, ClipPath = x.ClipPath,
             });
@@ -1079,10 +1149,12 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     private void ApplyFilter()
     {
         UpdateComparison();
+        UpdateSystems();
         var rows = Comparing is null ? _all : _all.Concat(_ghosts).OrderBy(r => r.ChannelHz).ToList();
         var wanted = rows.Where(r => (!NewOnly || r.Info.Status == CandidateStatus.New)
                                   && (!HideIgnored || r.Info.Status != CandidateStatus.Ignored)
-                                  && (!ChangesOnly || Comparing is null || r.Change.Length > 0)).ToList();
+                                  && (!ChangesOnly || Comparing is null || r.Change.Length > 0)
+                                  && Wanted(r)).ToList();
         // Update in place so the selection and scroll position survive.
         for (var i = Candidates.Count - 1; i >= 0; i--)
             if (!wanted.Contains(Candidates[i])) Candidates.RemoveAt(i);
@@ -1196,7 +1268,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         try
         {
             using var w = new StreamWriter(dlg.FileName);
-            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,Times on,First seen,Last seen,Band,Service,Modulation,Name,Hint,Status,Tone,Scanner heard");
+            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,Times on,First seen,Last seen,Band,Service,Modulation,Name,Hint,System,Status,Tone,Scanner heard");
             foreach (var r in _all)
             {
                 var c = r.Info;
@@ -1208,7 +1280,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                     (c.Duty * 100).ToString("0", CultureInfo.InvariantCulture), c.OnTime.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
                     c.Periods.Count.ToString(CultureInfo.InvariantCulture),
                     c.FirstSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), c.LastSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, c.Status.ToString(), r.Tone, r.Heard,
+                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, r.System, c.Status.ToString(), r.Tone, r.Heard,
                 ];
                 w.WriteLine(string.Join(",", cells.Select(Csv)));
             }
