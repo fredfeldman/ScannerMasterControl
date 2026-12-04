@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.26.0 (2026-12-04)
 
 ### Fixes
 - The HackRF source now works with radioconda and other conda installs. It finds libhackrf under its conda name, hackrf-0.dll, and the Tools folder can be the top of the install (for example C:\HackRF): its Library\bin and bin folders are searched too.
