@@ -276,9 +276,16 @@ public sealed class ScannerCard
 
         var path = Path.Combine(FavoritesFolder, fileName);
         WriteAtomically(path, sb.ToString());
+        Register(flistLines, flTemplate, fileName, name);
+        return (fileName, backup, channels.Count);
+    }
 
-        // Register it in f_list.cfg, copying the layout of an existing entry:
-        // name, file, location control, monitor, list quick key, number tag, startup keys, system quick keys.
+    /// <summary>
+    /// Registers a new favorites file in f_list.cfg, copying the layout of an existing entry:
+    /// name, file, location control, monitor, list quick key, number tag, startup keys, system quick keys.
+    /// </summary>
+    private void Register(List<string> flistLines, string flTemplate, string fileName, string name)
+    {
         var fl = flTemplate.Split('\t');
         var fi = Array.FindIndex(fl, x => x.EndsWith(".hpd", StringComparison.OrdinalIgnoreCase));
         fl[fi] = fileName;
@@ -290,8 +297,119 @@ public sealed class ScannerCard
             if (fl[i] == "On") fl[i] = "Off";       // startup / system quick keys belong to the template's list
         flistLines.Add(string.Join('\t', fl));
         WriteAtomically(ListFile, string.Join("\r\n", flistLines.Where(l => l.Length > 0)) + "\r\n");
+    }
 
-        return (fileName, backup, channels.Count);
+    // ------------------------------------------------------------------ writing a trunked system
+
+    /// <summary>System types this app offers for a new trunked system, as favorites files name them.</summary>
+    public static IReadOnlyList<string> CommonTrunkTypes { get; } = ["P25Standard", "Motorola"];
+
+    /// <summary>The trunked system types used in the card's favorites lists ("P25Standard", "Motorola", ...).</summary>
+    public IReadOnlyList<string> TrunkTypesOnCard()
+    {
+        var types = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var fav in ReadFavoritesLists())
+        {
+            var path = Path.Combine(FavoritesFolder, fav.FileName);
+            if (!File.Exists(path)) continue;
+            foreach (var line in File.ReadLines(path, FileEncoding))
+                if (line.StartsWith("Trunk\t", StringComparison.Ordinal) && line.Split('\t') is { Length: > TrunkType } f && f[TrunkType].Length > 0)
+                    types.Add(f[TrunkType]);
+        }
+        return [.. types];
+    }
+
+    /// <summary>
+    /// Adds a new favorites list holding one trunked system with one site: <paramref name="frequenciesHz"/> as the
+    /// site's frequencies (control channel first), ID Search on and one empty talkgroup group, so the scanner
+    /// follows the control channel and finds the talkgroups itself. The record layout is copied from a trunked
+    /// system already on the card. Backs up the card first. Returns (new file name, backup path).
+    /// </summary>
+    public (string FileName, string BackupPath) WriteTrunkedSystem(string listName, string systemName, string systemType, string siteName,
+        IReadOnlyList<long> frequenciesHz)
+    {
+        if (frequenciesHz.Count == 0) throw new InvalidOperationException("The system has no frequencies to write.");
+        if (systemType.Length == 0 || systemType.Any(c => c is '\t' or '\r' or '\n')) throw new ArgumentException("Choose a system type.", nameof(systemType));
+        var name = Clean(listName, 32);
+        var template = FindTrunkedTemplate()
+            ?? throw new InvalidOperationException(
+                "No trunked system on this card to copy the file format from. Add any trunked system to a favorites list on the " +
+                "scanner (or in Sentinel) first, then try again.");
+        var flistLines = File.ReadAllLines(ListFile, FileEncoding).ToList();
+        var flTemplate = flistLines.FirstOrDefault(l => l.StartsWith("F-List\t", StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("f_list.cfg has no existing list entry to copy the format from.");
+        if (ReadFavoritesLists().Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"A favorites list named '{name}' is already on the card. Choose another name.");
+
+        var fileName = NextFileName();
+        var backup = Backup(DefaultBackupPath("before-write"));
+
+        var sb = new StringBuilder();
+        foreach (var h in template.Header) sb.Append(h).Append("\r\n");
+
+        var trunk = Fill(template.Trunk, Clean(systemName, 32), "Off");
+        trunk[TrunkType - 1] = DateTime.Now.ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture);
+        trunk[TrunkType] = systemType;
+        if (trunk.Length > TrunkIdSearch) trunk[TrunkIdSearch] = "On";        // find the talkgroups itself [verify]
+        if (trunk.Length > TrunkQuickKey) trunk[TrunkQuickKey] = "Off";       // the template's quick key and number tag aren't ours
+        if (trunk.Length > TrunkQuickKey + 1) trunk[TrunkQuickKey + 1] = "";
+        sb.Append(string.Join('\t', trunk)).Append("\r\n");
+        if (template.DeptQuickKeys is { } dqk) sb.Append(dqk).Append("\r\n");
+
+        sb.Append(string.Join('\t', ClearLocation(Fill(template.Site, Clean(siteName, 32), "Off")))).Append("\r\n");
+        foreach (var hz in frequenciesHz)
+        {
+            var f = Fill(template.Freq, "", "Off");
+            f[Avoid + 1] = hz.ToString(CultureInfo.InvariantCulture);
+            if (f.Length > Avoid + 2) f[Avoid + 2] = "0";    // no LCN: P25 and Motorola don't need one
+            sb.Append(string.Join('\t', f)).Append("\r\n");
+        }
+        if (template.Group is { } group)
+            sb.Append(string.Join('\t', ClearLocation(Fill(group, "Found talkgroups", "Off")))).Append("\r\n");
+
+        WriteAtomically(Path.Combine(FavoritesFolder, fileName), sb.ToString());
+        Register(flistLines, flTemplate, fileName, name);
+        return (fileName, backup);
+    }
+
+    /// <summary>Trunk record fields after type, id, parent id, name, avoid: date, system type, ID search, ..., quick key, number tag.</summary>
+    private const int TrunkType = 6, TrunkIdSearch = 7, TrunkQuickKey = 12;
+
+    private sealed record TrunkTemplate(List<string> Header, string Trunk, string? DeptQuickKeys, string Site, string Freq, string? Group);
+
+    /// <summary>A favorites file with a Trunk record followed by a Site and T-Freq records in the expected layout.</summary>
+    private TrunkTemplate? FindTrunkedTemplate()
+    {
+        TrunkTemplate? fallback = null;
+        foreach (var fav in ReadFavoritesLists())
+        {
+            var path = Path.Combine(FavoritesFolder, fav.FileName);
+            if (!File.Exists(path)) continue;
+            var lines = File.ReadAllLines(path, FileEncoding);
+            var header = lines.TakeWhile(l => l.StartsWith("TargetModel\t", StringComparison.Ordinal) || l.StartsWith("FormatVersion\t", StringComparison.Ordinal)).ToList();
+            var trunkIndex = Array.FindIndex(lines, l => l.StartsWith("Trunk\t", StringComparison.Ordinal));
+            if (header.Count == 0 || trunkIndex < 0) continue;
+            var site = lines.Skip(trunkIndex).FirstOrDefault(l => l.StartsWith("Site\t", StringComparison.Ordinal));
+            var freq = lines.Skip(trunkIndex).FirstOrDefault(l => l.StartsWith("T-Freq\t", StringComparison.Ordinal));
+            var group = lines.Skip(trunkIndex).FirstOrDefault(l => l.StartsWith("T-Group\t", StringComparison.Ordinal));
+            if (site is null || freq is null) continue;
+
+            // Sanity-check the layout: avoid flags in place, a system type, a site location, a frequency in Hz.
+            var t = lines[trunkIndex].Split('\t');
+            var si = site.Split('\t');
+            var f = freq.Split('\t');
+            if (t.Length <= TrunkQuickKey || t[Avoid] is not ("On" or "Off") || t[TrunkType].Length == 0 || t[TrunkIdSearch] is not ("On" or "Off") ||
+                si.Length <= Avoid + 3 || si[Avoid] is not ("On" or "Off") || !double.TryParse(si[Avoid + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out _) ||
+                f.Length <= Avoid + 2 || f[Avoid] is not ("On" or "Off") ||
+                !long.TryParse(f[Avoid + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var hz) || hz is < 25_000_000 or > 1_300_000_000)
+                continue;
+            var dqk = trunkIndex + 1 < lines.Length && lines[trunkIndex + 1].StartsWith("DQKs_Status\t", StringComparison.Ordinal) ? lines[trunkIndex + 1] : null;
+            var template = new TrunkTemplate(header, lines[trunkIndex], dqk, site, freq, group);
+            var native = new[] { lines[trunkIndex], site, freq }.All(l => l.Split('\t') is var x && x[1].Length == 0);
+            if (native) return template;
+            fallback ??= template;
+        }
+        return fallback;
     }
 
     /// <summary>Field positions shared by every favorites record: type, id, parent id, name, avoid.</summary>

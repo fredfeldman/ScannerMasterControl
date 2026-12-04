@@ -457,6 +457,95 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         }
     }
 
+    /// <summary>The system to act on: the one chosen under Show, else the selected signal's.</summary>
+    private TrunkedSystem? ChosenSystem() =>
+        _systems.FirstOrDefault(x => x.ToString() == Show)
+        ?? (SelectedCandidate is { System.Length: > 0 } r ? _systems.FirstOrDefault(x => x.Contains(r.ChannelHz)) : null);
+
+    /// <summary>The system's rows, its control channel(s) first.</summary>
+    private List<CandidateRow> SystemRows(TrunkedSystem sys) =>
+        [.. sys.ControlHz.Concat(sys.VoiceHz).Select(hz => _all.FirstOrDefault(r => r.ChannelHz == hz)).OfType<CandidateRow>()];
+
+    /// <summary>
+    /// Adds a possible trunked system to the chosen frequency list as conventional channels: its control channel(s)
+    /// marked Avoid (data, nothing to listen to) and the channels that come and go, so a scanner without trunking
+    /// can still hear the traffic.
+    /// </summary>
+    [RelayCommand]
+    private void AddSystemToList()
+    {
+        if (ChosenSystem() is not { } sys)
+        {
+            Status = "Choose a system under Show, or select one of its signals, first.";
+            return;
+        }
+        var department = $"{sys.Name} ({sys.Band})";
+        var entries = SystemRows(sys).Select(r =>
+        {
+            var control = sys.ControlHz.Contains(r.ChannelHz);
+            return new FrequencyEntry
+            {
+                System = "Signal finder",
+                Department = department,
+                Name = control ? $"{sys.Name} control {r.Frequency}" : string.IsNullOrWhiteSpace(r.Name) ? r.Info.SuggestedName : r.Name.Trim(),
+                Kind = EntryKind.Conventional,
+                FrequencyHz = r.ChannelHz,
+                Modulation = "AUTO",
+                Service = r.Info.Service,
+                Tone = r.Tone,
+                Avoid = control,
+                Notes = (control ? "Likely trunking control channel" : $"Possible voice channel of {sys.Name}") +
+                        $"; found {r.Info.FirstSeen:yyyy-MM-dd HH:mm}, {r.Info.Duty:P0} busy" + (r.Heard.Length > 0 ? $"; scanner: {r.Heard}" : ""),
+            };
+        }).ToList();
+        var list = _main.FrequencyLists.AddEntries(AddTarget as SavedList, $"Signal finder {sys.Name} {DateTime.Now:yyyy-MM-dd HH-mm}", entries);
+        RefreshTargets();
+        AddTarget = list;
+        RefreshCandidates();
+        Status = $"Added {sys.Name} to '{list.Name}': {sys.ControlHz.Count} control channel{(sys.ControlHz.Count == 1 ? "" : "s")} (set to avoid) and " +
+                 $"{sys.VoiceHz.Count} other channel{(sys.VoiceHz.Count == 1 ? "" : "s")}, as conventional channels. To follow the system itself, use Write system to card.";
+    }
+
+    /// <summary>Writes a possible trunked system to a scanner's SD card as a new favorites list (one site, ID Search on).</summary>
+    [RelayCommand]
+    private void WriteSystemToCard()
+    {
+        if (ChosenSystem() is not { } sys)
+        {
+            Status = "Choose a system under Show, or select one of its signals, first.";
+            return;
+        }
+        var cards = ScannerCard.FindAll();
+        if (cards.Count == 0)
+        {
+            Status = "No scanner card found. Set the scanner's USB mode to Mass Storage (or put its microSD card in a card reader), then try again.";
+            return;
+        }
+        var rows = SystemRows(sys);
+        var heardDigital = rows.Any(r => r.Digital || r.Heard.Contains("P25", StringComparison.OrdinalIgnoreCase) || r.Tone.StartsWith("NAC", StringComparison.Ordinal));
+        var frequencies = rows.Select(r => r.ChannelHz).ToList();
+        var mhz = TrunkedSystem.Mhz(sys.ControlHz[0]);
+        var dialog = new Views.WriteSystemDialog(cards, heardDigital ? "P25Standard" : sys.ControlHz[0] >= 806_000_000 ? "Motorola" : "P25Standard",
+            $"Found {mhz}", $"{sys.Band} {mhz}",
+            $"{sys.Name}: control channel {string.Join(", ", sys.ControlHz.Select(TrunkedSystem.Mhz))} MHz and {sys.VoiceHz.Count} other " +
+            $"channel{(sys.VoiceHz.Count == 1 ? "" : "s")} become one site's frequencies in a new favorites list.");
+        if (dialog.ShowDialog() != true || dialog.Card is not { } card) return;
+        try
+        {
+            var (file, backup) = card.WriteTrunkedSystem(dialog.ListName, dialog.SystemName, dialog.SystemType, "Found by Signal finder", frequencies);
+            var bandPlanNote = dialog.SystemType == "Motorola" && sys.ControlHz[0] < 806_000_000
+                ? " A Motorola system below 800 MHz also needs its band plan, which isn't written: add it on the scanner or in Sentinel."
+                : "";
+            Status = $"Wrote {sys.Name} ({frequencies.Count} frequencies, {dialog.SystemType}) to {card.Root} as {file}. Backup: {backup}. " +
+                     "Switch the scanner out of Mass Storage mode; it loads the new list on restart." + bandPlanNote;
+            AppLog.Info($"Signal finder: wrote {sys.Name} ({dialog.SystemType}, {string.Join(",", frequencies)}) to card {card.Root} as {file}; backup {backup}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            Status = $"Not written: {ex.Message}";
+        }
+    }
+
     private bool Wanted(CandidateRow r) => Show switch
     {
         null or ShowAll => true,

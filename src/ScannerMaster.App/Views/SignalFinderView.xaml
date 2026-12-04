@@ -154,6 +154,12 @@
                         <TextBlock Text="Show" VerticalAlignment="Center" Margin="12,0,6,0" />
                         <ComboBox Width="200" ItemsSource="{Binding ShowChoices}" SelectedItem="{Binding Show}" AutomationProperties.Name="Show"
                                   ToolTip="All signals; only those on almost all the time; only the likely trunking control channels; or one possible trunked system (its control channel and the channels that come and go near it), ready to select and add to a list" />
+                        <Button Content="Add system to list" Command="{Binding AddSystemToListCommand}" Margin="6,0,0,0"
+                                Visibility="{Binding HasSystems, Converter={StaticResource BoolToVis}}"
+                                ToolTip="Add the system chosen under Show (or the selected signal's) to the list under Add to: its control channel set to avoid, and the channels that come and go, as conventional channels" />
+                        <Button Content="Write system to card…" Command="{Binding WriteSystemToCardCommand}" Margin="6,0,0,0" AutomationProperties.Name="Write system to card"
+                                Visibility="{Binding HasSystems, Converter={StaticResource BoolToVis}}"
+                                ToolTip="Write the system chosen under Show (or the selected signal's) to the scanner's SD card as a trunked system: one site with these frequencies, ID Search on, so the scanner follows the control channel and finds the talkgroups" />
                         <TextBlock Text="Add to" VerticalAlignment="Center" Margin="16,0,6,0" />
                         <ComboBox Width="200" ItemsSource="{Binding AddTargets}" SelectedItem="{Binding AddTarget}" AutomationProperties.Name="Add to list" />
                         <Button Content="Add to list" Command="{Binding AddToListCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0"

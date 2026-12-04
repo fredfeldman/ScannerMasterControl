@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: a found trunked system to the scanner
+- Two new buttons beside **Show** work on the possible trunked system chosen there, or on the selected signal's system.
+- **Add system to list** adds it to the list under **Add to** as conventional channels. The control channel is set to avoid (it's data) and the other channels are kept, so a scanner without trunking can still hear the traffic.
+- **Write system to card…** adds it to the scanner's SD card as a new favorites list holding one trunked system with one site. The site's frequencies are the control channel first, then the other channels. The system is written with **ID Search** on and one empty talkgroup group, so the scanner follows the control channel and finds the talkgroups itself.
+- The dialog asks for the card, the system type (P25 or Motorola, plus any type already on the card), the list name and the system name. A sweep can't tell the type, so P25 is suggested when the scanner heard the system as digital, and Motorola for an analog 800/900 MHz system.
+- As with conventional lists, the record layout is copied from a trunked system already on the card, and the card is backed up first. A Motorola system below 800 MHz also needs a band plan, which isn't written. Not yet tried on a scanner [verify].
+
 ## 1.20.0 (2026-12-03)
 
 ### Signal finder: alerts

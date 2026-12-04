@@ -195,6 +195,55 @@ public sealed class ScannerCardTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Card.WriteConventionalList(list));
     }
 
+    private static readonly string ScannerTrunkFile =
+        "TargetModel\tBCDx36HP\r\nFormatVersion\t1.00\r\n" +
+        "Trunk\t\t\tCounty P25\tOff\t11/13/2020 11:58:57 PM\tP25Standard\tOff\t\t\tIgnore\t\tOn\t7\t\tOff\tOff\t\tOff\tOff\tOn\r\n" +
+        Dqk + "\r\n" +
+        "Site\t\t\tCounty Simulcast\tOff\t32.896944\t-97.038056\t5\tAUTO\tStandard\tWide\tCircle\tOff\t\t\t\tOff\t\t\r\n" +
+        "T-Freq\t\t\t\tOff\t857887500\t4\tSrch\r\n" +
+        "T-Freq\t\t\t\tOff\t858887500\t5\tSrch\r\n" +
+        "T-Group\t\t\tFire\tOff\t32.77\t-96.77\t22\tCircle\t\r\n" +
+        "TGID\t\t\tFire Disp\tOff\t800\tALL\t2\t2\t0\tOff\tAuto\tOff\tOn\tOff\tOff\tSrch\r\n";
+
+    [Fact]
+    public void Writes_a_found_trunked_system_using_the_cards_own_layout()
+    {
+        File.WriteAllText(Path.Combine(Fav, "f_000009.hpd"), ScannerTrunkFile);
+        File.AppendAllText(Path.Combine(Fav, "f_list.cfg"), "F-List\tCounty\tf_000009.hpd\tOff\tOn\tOff\t0\tOff\tOff\tOff\t\r\n");
+        Assert.Equal(["P25Standard"], Card.TrunkTypesOnCard());
+
+        var (file, backup) = Card.WriteTrunkedSystem("Found 851", "System 1 (800 MHz)", "Motorola", "Found by SDR", [851_012_500, 851_062_500, 851_162_500]);
+        _created.Add(backup);
+        Assert.Equal("f_000010.hpd", file);
+        Assert.Equal("F-List\tFound 851\tf_000010.hpd\tOff\tOn\tOff\t0\tOff\tOff\tOff\t", File.ReadAllLines(Path.Combine(Fav, "f_list.cfg")).Last());
+
+        // From the scanner-written system (blank ids): the type set, ID search on, the quick key and number tag cleared,
+        // the site's location cleared, a T-Freq per frequency without LCN, one empty talkgroup group.
+        var lines = File.ReadAllLines(Path.Combine(Fav, file));
+        Assert.Equal(["TargetModel\tBCDx36HP", "FormatVersion\t1.00"], lines.Take(2));
+        var trunk = lines[2].Split('\t');
+        Assert.Equal(("Trunk", "System 1 (800 MHz)", "Off", "Motorola", "On", "Off", ""), (trunk[0], trunk[3], trunk[4], trunk[6], trunk[7], trunk[12], trunk[13]));
+        Assert.True(DateTime.TryParse(trunk[5], System.Globalization.CultureInfo.InvariantCulture, out _));
+        Assert.Equal(Dqk, lines[3]);
+        Assert.Equal("Site\t\t\tFound by SDR\tOff\t0.000000\t0.000000\t0.0\tAUTO\tStandard\tWide\tCircle\tOff\t\t\t\tOff\t\t", lines[4]);
+        Assert.Equal(["T-Freq\t\t\t\tOff\t851012500\t0\tSrch", "T-Freq\t\t\t\tOff\t851062500\t0\tSrch", "T-Freq\t\t\t\tOff\t851162500\t0\tSrch"], lines[5..8]);
+        Assert.Equal("T-Group\t\t\tFound talkgroups\tOff\t0.000000\t0.000000\t0.0\tCircle\t", lines[8]);
+        Assert.Equal(9, lines.Length);
+
+        // Read back: a trunked list with no talkgroups yet.
+        Assert.Empty(Card.ReadFavoritesList(Card.ReadFavoritesLists().Single(f => f.Name == "Found 851")).Entries);
+        Assert.Throws<InvalidOperationException>(() => Card.WriteTrunkedSystem("Found 851", "x", "Motorola", "x", [851_012_500]));
+    }
+
+    [Fact]
+    public void Refuses_to_write_a_trunked_system_without_a_trunked_template()
+    {
+        // The fixture's own trunked list has no T-Freq records to copy.
+        var ex = Assert.Throws<InvalidOperationException>(() => Card.WriteTrunkedSystem("X", "X", "P25Standard", "X", [851_012_500]));
+        Assert.Contains("No trunked system", ex.Message);
+        Assert.Equal(3, Card.ReadFavoritesLists().Count);
+    }
+
     [Fact]
     public void Refuses_to_write_without_a_conventional_template()
     {
