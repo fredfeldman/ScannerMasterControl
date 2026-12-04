@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: repeat sweeps on a schedule
+- A new **Repeat** row: **sweep for [15] min, starting every [60] min**, optionally only **between** two times of day (such as 22:00 and 06:00, across midnight). Press **Repeat** and the range is swept on that schedule until you press **Stop**. The program has to stay open.
+- Each run is saved as its own sweep and compared with the run before it (the first run with the latest saved sweep of the same range), so the **Change** column marks new, gone and changed signals as they appear.
+- A log beside the button keeps one line per run, newest first: when it ran, how many signals it found, and how many were new, gone or changed ("21:00-21:15 run 3: 18 signals · 2 new, 0 gone, 1 changed since 20:00"). The blue text says when the current run ends or the next one starts.
+- While repeating, the source, range and other sweep settings are locked. **Identify all new** with **Keep going** still works during each run.
+- Up to 500 saved sweeps are now kept (was 100), so a schedule doesn't push older sweeps out within a day.
+
 ## 1.17.0 (2026-12-03)
 
 ### Signal finder: compare sweeps

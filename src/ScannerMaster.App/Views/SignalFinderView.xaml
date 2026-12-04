@@ -80,6 +80,23 @@
                 <Button Content="Sweep this range" Command="{Binding SweepViewCommand}" Margin="6,0,0,0"
                         ToolTip="Sweep just the part of the spectrum you've zoomed to (restarts a running sweep)" />
             </WrapPanel>
+            <WrapPanel Margin="0,6,0,0">
+                <TextBlock Text="Repeat: sweep for" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Width="44" Text="{Binding RunMinutes}" IsEnabled="{Binding IsIdle}" AutomationProperties.Name="Minutes each run lasts" />
+                <TextBlock Text="min, starting every" VerticalAlignment="Center" Margin="6,0" />
+                <TextBox Width="44" Text="{Binding EveryMinutes}" IsEnabled="{Binding IsIdle}" AutomationProperties.Name="Minutes from one run to the next"
+                         ToolTip="Minutes from the start of one run to the start of the next. The same as the run length sweeps back to back." />
+                <TextBlock Text="min, between" VerticalAlignment="Center" Margin="6,0" />
+                <TextBox Width="52" Text="{Binding RepeatFrom}" IsEnabled="{Binding IsIdle}" AutomationProperties.Name="Repeat from time of day"
+                         ToolTip="Only start runs between these times of day, such as 22:00 and 06:00. Leave both empty for any time." />
+                <TextBlock Text="and" VerticalAlignment="Center" Margin="6,0" />
+                <TextBox Width="52" Text="{Binding RepeatTo}" IsEnabled="{Binding IsIdle}" AutomationProperties.Name="Repeat until time of day" />
+                <Button Content="Repeat" Command="{Binding RepeatCommand}" Margin="10,0,0,0" MinWidth="70"
+                        ToolTip="Sweep this range on the schedule until you press Stop. Each run is saved and compared with the one before: new, gone and changed signals are marked and logged. The program must stay open." />
+                <TextBlock Text="{Binding NextRunText}" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#FF6FA8FF" />
+                <ComboBox Width="460" Margin="10,0,0,0" ItemsSource="{Binding RepeatRuns}" SelectedItem="{Binding SelectedRun}" AutomationProperties.Name="Repeat runs"
+                          ToolTip="What each run found, newest first. Open a run under Saved sweeps to see its signals." />
+            </WrapPanel>
             <Border Margin="0,6,0,0" Padding="8,4" CornerRadius="3" Background="#40FF8C00" BorderBrush="#C0FF8C00" BorderThickness="1"
                     Visibility="{Binding HasOverload, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="{Binding OverloadWarning}" TextWrapping="Wrap" AutomationProperties.Name="Overload warning" />
@@ -130,7 +147,7 @@
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                     <TextBlock Text="Saved sweeps" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox Width="420" ItemsSource="{Binding SavedSweeps}" SelectedItem="{Binding SavedSweep}" AutomationProperties.Name="Saved sweeps"
-                              ToolTip="Every sweep that found something is kept (the last 100), with the names, tones and scanner results you added" />
+                              ToolTip="Every sweep that found something is kept (the last 500), with the names, tones and scanner results you added" />
                     <Button Content="Open" Command="{Binding OpenSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Open saved sweep"
                             ToolTip="Show that sweep's signals to review, add to a list, export or listen to again" />
                     <Button Content="Delete" Command="{Binding DeleteSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Delete saved sweep" />

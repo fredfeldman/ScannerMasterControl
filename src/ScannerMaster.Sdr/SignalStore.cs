@@ -25,7 +25,7 @@ public sealed record SavedSignal(CandidateInfo Info, string Name, string Tone, s
 public sealed class SignalStore : IDisposable
 {
     /// <summary>Sweeps kept; older ones are dropped when a new one starts.</summary>
-    public const int Keep = 100;
+    public const int Keep = 500;
 
     private readonly SqliteConnection _db;
     private readonly object _lock = new();

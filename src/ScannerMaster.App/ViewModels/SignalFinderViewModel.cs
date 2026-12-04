@@ -129,6 +129,10 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _csvFile = _s.CsvFile;
         _listenSeconds = _s.ListenSeconds is >= 3 and <= 300 ? _s.ListenSeconds : 20;
         _keepIdentifying = _s.KeepIdentifying;
+        _runMinutes = _s.RepeatRunMinutes;
+        _everyMinutes = _s.RepeatEveryMinutes;
+        _repeatFrom = _s.RepeatFrom;
+        _repeatTo = _s.RepeatTo;
         ResetDevices();
         _bandPlan = BandPlan.UnitedStates;
         var problems = LoadBandPlans();
@@ -136,6 +140,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _preset = MatchingPreset();
         RefreshSavedSweeps();
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshCandidates(), Dispatcher.CurrentDispatcher);
+        _scheduleTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => ScheduleTick(), Dispatcher.CurrentDispatcher);
+        _scheduleTimer.Stop();
     }
 
     /// <summary>Accessible name of the tab.</summary>
@@ -331,11 +337,12 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     public IReadOnlyList<double> BinChoices { get; } = [2.5, 5, 6.25, 10, 12.5, 25, 50, 100, 250, 1000];
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(OpenSweepCommand), nameof(DeleteSweepCommand)),
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(RepeatCommand), nameof(OpenSweepCommand), nameof(DeleteSweepCommand)),
      NotifyPropertyChangedFor(nameof(IsIdle))]
     private bool _isRunning;
 
-    public bool IsIdle => !IsRunning;
+    /// <summary>Neither sweeping nor repeating: the source and range can be changed.</summary>
+    public bool IsIdle => !IsRunning && !IsRepeating;
 
     /// <summary>The running finder; the spectrum view draws from its grid.</summary>
     [ObservableProperty] private SignalFinder? _finder;
@@ -356,7 +363,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     private bool _restartAfterStop;
 
     /// <summary>Makes the zoomed part of the spectrum the new sweep range, restarting the sweep if one is running.</summary>
-    [RelayCommand(CanExecute = nameof(HasSpectrumView))]
+    [RelayCommand(CanExecute = nameof(CanSweepView))]
     private void SweepView()
     {
         if (SpectrumView is not { } v) return;
@@ -372,7 +379,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         else Start();
     }
 
-    private bool HasSpectrumView() => SpectrumView is not null;
+    private bool CanSweepView() => SpectrumView is not null && !IsRepeating;
 
     // ------------------------------------------------------------------ found signals
 
@@ -425,7 +432,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     // ------------------------------------------------------------------ start / stop
 
-    private bool CanStart() => !IsRunning;
+    private bool CanStart() => !IsRunning && !IsRepeating;
 
     [RelayCommand(CanExecute = nameof(CanStart))]
     private void Start()
@@ -498,6 +505,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                 RefreshCandidates();
                 FinishSweep();
                 Status = failure ?? (ct.IsCancellationRequested ? "Stopped." : "The sweep ended.");
+                if (_inScheduledRun)
+                {
+                    _inScheduledRun = false;
+                    RunEnded(failure);
+                }
                 if (_restartAfterStop)
                 {
                     _restartAfterStop = false;
@@ -507,8 +519,15 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         }, CancellationToken.None);
     }
 
-    [RelayCommand(CanExecute = nameof(IsRunning))]
-    private void Stop() => _cts?.Cancel();
+    private bool CanStop() => IsRunning || IsRepeating;
+
+    /// <summary>Stops the sweep, and the repeating if it's on.</summary>
+    [RelayCommand(CanExecute = nameof(CanStop))]
+    private void Stop()
+    {
+        if (IsRepeating) EndRepeating();
+        _cts?.Cancel();
+    }
 
     private bool TryBuildSweep(out SweepSettings sweep, out string error)
     {
@@ -565,6 +584,164 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         if (Source.Key == "hackrf-native") _s.HackRfSerial = Device?.Serial ?? "";
         if (Source.Key == "bladerf") _s.BladeRfSerial = Device?.Serial ?? "";
         _app.Save();
+    }
+
+    // ------------------------------------------------------------------ repeat (scheduled sweeps)
+
+    /// <summary>Repeat: minutes each run lasts, and minutes from one run's start to the next.</summary>
+    [ObservableProperty] private int _runMinutes;
+    [ObservableProperty] private int _everyMinutes;
+
+    /// <summary>Repeat only between these times of day; both empty for any time.</summary>
+    [ObservableProperty] private string _repeatFrom;
+    [ObservableProperty] private string _repeatTo;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle)),
+     NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(RepeatCommand), nameof(SweepViewCommand))]
+    private bool _isRepeating;
+
+    /// <summary>When the current run ends or the next one starts.</summary>
+    [ObservableProperty] private string _nextRunText = "";
+
+    /// <summary>One line per run, newest first: when, how many signals, and what changed since the run before.</summary>
+    public ObservableCollection<string> RepeatRuns { get; } = [];
+    [ObservableProperty] private string? _selectedRun;
+
+    private readonly DispatcherTimer _scheduleTimer;
+    private SweepSchedule? _schedule;
+    private bool _inScheduledRun;
+    private int _runNumber;
+    private DateTime _nextRun, _runStarted, _runStopAt;
+    private long? _previousRunId;
+
+    private bool TryBuildSchedule(out SweepSchedule schedule, out string error)
+    {
+        schedule = null!;
+        if (!SweepSchedule.TryParseTime(RepeatFrom, out var from) || !SweepSchedule.TryParseTime(RepeatTo, out var to))
+        {
+            error = "Write the times of day like 22:00, or leave them empty.";
+            return false;
+        }
+        var s = new SweepSchedule(TimeSpan.FromMinutes(RunMinutes), TimeSpan.FromMinutes(EveryMinutes), from, to);
+        if (s.Problem() is { } problem)
+        {
+            error = problem;
+            return false;
+        }
+        schedule = s;
+        error = "";
+        return true;
+    }
+
+    /// <summary>Sweeps the range again and again on the schedule, comparing each run with the one before.</summary>
+    [RelayCommand(CanExecute = nameof(CanStart))]
+    private void Repeat()
+    {
+        if (!TryBuildSchedule(out var schedule, out var error) || !TryBuildSweep(out _, out error))
+        {
+            Status = error;
+            return;
+        }
+        _s.RepeatRunMinutes = RunMinutes;
+        _s.RepeatEveryMinutes = EveryMinutes;
+        _s.RepeatFrom = RepeatFrom.Trim();
+        _s.RepeatTo = RepeatTo.Trim();
+        _app.Save();
+        _schedule = schedule;
+        _runNumber = 0;
+        _previousRunId = null;
+        _inScheduledRun = false;
+        RepeatRuns.Clear();
+        SelectedRun = null;
+        _nextRun = schedule.NextStart(null, DateTime.Now);
+        IsRepeating = true;
+        _scheduleTimer.Start();
+        ScheduleTick();
+        if (!IsRunning) Status = $"Repeating: the first run starts {When(_nextRun)}.";
+    }
+
+    private void EndRepeating()
+    {
+        IsRepeating = false;
+        _scheduleTimer.Stop();
+        NextRunText = "";
+        Status = $"Stopped repeating after {_runNumber} run{(_runNumber == 1 ? "" : "s")}.";
+    }
+
+    private void ScheduleTick()
+    {
+        if (!IsRepeating || _schedule is not { } schedule) return;
+        var now = DateTime.Now;
+        if (_inScheduledRun)
+        {
+            if (IsRunning && now >= _runStopAt)
+            {
+                NextRunText = $"Run {_runNumber}: saving…";
+                _cts?.Cancel();
+            }
+            else NextRunText = $"Run {_runNumber} sweeps until {_runStopAt:HH:mm:ss}";
+            return;
+        }
+        if (IsRunning) return;
+        if (now >= _nextRun) StartRun(schedule, now);
+        else NextRunText = $"Next run {When(_nextRun)}";
+    }
+
+    private static string When(DateTime t) =>
+        t <= DateTime.Now.AddSeconds(1) ? "now" : t.Date == DateTime.Today ? $"at {t:HH:mm:ss}" : $"at {t:ddd HH:mm}";
+
+    private void StartRun(SweepSchedule schedule, DateTime now)
+    {
+        _runNumber++;
+        Start();
+        _runStarted = now;
+        if (!IsRunning)
+        {
+            AddRunLine($"{now:HH:mm} run {_runNumber}: didn't start ({Status})");
+            _nextRun = schedule.NextStart(now, now);
+            NextRunText = $"Next run {When(_nextRun)}";
+            return;
+        }
+        _inScheduledRun = true;
+        _runStopAt = schedule.StopAt(now);
+
+        // Show the changes as they come: against the run before, or for the first run the latest saved sweep of this range.
+        var range = CurrentRange;
+        var against = _previousRunId is { } id
+            ? CompareTargets.FirstOrDefault(x => x.Id == id)
+            : CompareTargets.FirstOrDefault(x => range is { } r && x.StartHz == r.StartHz && x.StopHz == r.StopHz);
+        if (against is not null)
+        {
+            CompareWith = against;
+            Compare();
+        }
+        NextRunText = $"Run {_runNumber} sweeps until {_runStopAt:HH:mm:ss}";
+        Status = $"Repeating: run {_runNumber} sweeps until {_runStopAt:HH:mm}" +
+                 (against is not null ? $", marking what changed since the sweep of {against.Started:yyyy-MM-dd HH:mm}." : ".");
+    }
+
+    /// <summary>After a scheduled run: logs what it found and changed, and works out when the next one starts.</summary>
+    private void RunEnded(string? failure)
+    {
+        var ended = DateTime.Now;
+        var line = $"{_runStarted:HH:mm}-{ended:HH:mm} run {_runNumber}: {_all.Count} signal{(_all.Count == 1 ? "" : "s")}";
+        if (_all.Count == 0) line += " (nothing found, not saved)";
+        else if (Comparing is { } c && _lastComparison is { } r)
+            line += $" · {r.Count(ChangeKind.New)} new, {r.Count(ChangeKind.Gone)} gone, {r.Count(ChangeKind.Changed)} changed since {c.Started:HH:mm}";
+        if (failure is not null) line += $" · {failure}";
+        AddRunLine(line);
+        if (_sweepId is { } id) _previousRunId = id;
+        if (!IsRepeating || _schedule is not { } schedule) return;
+        _nextRun = schedule.NextStart(_runStarted, ended);
+        NextRunText = $"Next run {When(_nextRun)}";
+        Status = $"Repeating: {line}. Next run {When(_nextRun)}.";
+    }
+
+    private void AddRunLine(string line)
+    {
+        RepeatRuns.Insert(0, line);
+        while (RepeatRuns.Count > 500) RepeatRuns.RemoveAt(RepeatRuns.Count - 1);
+        SelectedRun = line;
     }
 
     // ------------------------------------------------------------------ the grid
@@ -683,6 +860,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private string _comparisonSummary = "";
 
     private IReadOnlyList<SavedSignal> _baseline = [];
+    private SweepComparisonResult? _lastComparison;
     private readonly List<CandidateRow> _ghosts = [];
 
     /// <summary>The range and bin of what the grid shows: the running sweep, or the saved one opened.</summary>
@@ -733,6 +911,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     private void ResetComparison()
     {
         Comparing = null;
+        _lastComparison = null;
         _baseline = [];
         _ghosts.Clear();
         foreach (var r in _all) r.Change = "";
@@ -746,6 +925,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         var current = _all.Select(r => new ComparedSignal(r.Info, r.Tone)).ToList();
         var before = _baseline.Select(x => new ComparedSignal(x.Info, x.Tone)).ToList();
         var result = SweepComparison.Compare(before, (other.StartHz, other.StopHz, other.BinHz), current, range);
+        _lastComparison = result;
         var byHz = _all.ToDictionary(r => r.ChannelHz);
         var ghosts = _ghosts.ToDictionary(g => g.ChannelHz);
         // Comparing an opened sweep with a later one: "new" and "gone" would read backwards.
@@ -1355,6 +1535,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         foreach (var s in _watched) s.CallLogged -= OnCallLogged;
         _listenCts?.Cancel();
         _refresh.Stop();
+        _scheduleTimer.Stop();
         _cts?.Cancel();
         _cts?.Dispose();
     }

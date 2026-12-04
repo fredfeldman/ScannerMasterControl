@@ -95,6 +95,14 @@ public sealed class SignalFinderSettings
 
     /// <summary>Identify all keeps waiting for new signals while the sweep runs.</summary>
     public bool KeepIdentifying { get; set; }
+
+    /// <summary>Repeat: how long each run lasts and how often one starts (start to start), in minutes.</summary>
+    public int RepeatRunMinutes { get; set; } = 15;
+    public int RepeatEveryMinutes { get; set; } = 60;
+
+    /// <summary>Repeat only between these times of day ("22:00", "06:00"); empty for any time.</summary>
+    public string RepeatFrom { get; set; } = "";
+    public string RepeatTo { get; set; } = "";
 }
 
 public sealed class AppSettings
