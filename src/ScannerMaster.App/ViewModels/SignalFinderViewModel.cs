@@ -91,6 +91,9 @@ public sealed partial class CandidateRow : ObservableObject
     /// <summary>What RadioReference lists on it ("Sheriff Dispatch · Law Enforcement / Sheriff · FMN"), "Not listed", or "" before a lookup.</summary>
     [ObservableProperty] private string _reference = "";
 
+    /// <summary>What the SDR made of it (Classify): "P25 control channel", "Analog FM", "DMR repeater · colour code 1", or "".</summary>
+    [ObservableProperty] private string _classified = "";
+
     /// <summary>A signal of the earlier sweep that this one doesn't have (shown greyed while comparing).</summary>
     public bool IsGhost { get; init; }
 
@@ -541,10 +544,12 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             (match, lookupNote) = await MatchOneSystemAsync(sys);
         }
 
-        var heardDigital = rows.Any(r => r.Digital || r.Heard.Contains("P25", StringComparison.OrdinalIgnoreCase) || r.Tone.StartsWith("NAC", StringComparison.Ordinal));
+        var heardDigital = rows.Any(r => r.Digital || r.Heard.Contains("P25", StringComparison.OrdinalIgnoreCase) || r.Tone.StartsWith("NAC", StringComparison.Ordinal)
+                                         || r.Classified.StartsWith("P25", StringComparison.Ordinal));
+        var heardMotorola = rows.Any(r => r.Classified.Contains("Motorola", StringComparison.Ordinal));
         var frequencies = match?.SiteHz.ToList() ?? rows.Select(r => r.ChannelHz).ToList();
         var mhz = TrunkedSystem.Mhz(sys.ControlHz[0]);
-        var guessedType = heardDigital ? "P25Standard" : sys.ControlHz[0] >= 806_000_000 ? "Motorola" : "P25Standard";
+        var guessedType = heardMotorola ? "Motorola" : heardDigital ? "P25Standard" : sys.ControlHz[0] >= 806_000_000 ? "Motorola" : "P25Standard";
         var typesOnCards = cards.SelectMany(TypesOn).ToList();
         var writeTalkgroups = match is not null && _app.RadioReference.WriteTalkgroups;
         var dialog = match is { } m
@@ -707,7 +712,21 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             string? failure = null;
             try
             {
-                await foreach (var row in source.ReadAsync(sweep, ct).ConfigureAwait(false)) finder.Process(row);
+                // Classify can pause the sweep to borrow the SDR: the source is stopped (closing the radio),
+                // and started again with the same finder when the capture is done.
+                while (true)
+                {
+                    using var pass = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    _passCts = pass;
+                    try
+                    {
+                        await foreach (var row in source.ReadAsync(sweep, pass.Token).ConfigureAwait(false)) finder.Process(row);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                    if (ct.IsCancellationRequested || _pause is not { } pause) break;
+                    pause.Released.TrySetResult();
+                    await pause.Resume.Task.WaitAsync(ct).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -779,11 +798,14 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _ => Simulated(),
     };
 
-    private static SimulatedSpectrumSource Simulated()
+    private SimulatedSpectrumSource Simulated()
     {
-        var clock = Stopwatch.StartNew();
-        return new SimulatedSpectrumSource(new SimulatedScanner(SimulatedScanner.Sds200, () => clock.Elapsed));
+        _simulated = NewSimulatedScanner();
+        return new SimulatedSpectrumSource(_simulated);
     }
+
+    /// <summary>The simulated scanner behind the latest simulated sweep, so a simulated capture hears the same timetable.</summary>
+    private SimulatedScanner? _simulated;
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
@@ -1277,7 +1299,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                 var saved = _baseline.First(x => x.Info.ChannelHz == b.Info.ChannelHz);
                 var ghost = ghosts.GetValueOrDefault(b.Info.ChannelHz) ?? new CandidateRow(b.Info with { IsOn = false })
                 {
-                    IsGhost = true, Name = saved.Name, Tone = saved.Tone, Heard = saved.Heard, Digital = saved.Digital,
+                    IsGhost = true, Name = saved.Name, Tone = saved.Tone, Heard = saved.Heard, Digital = saved.Digital, Classified = saved.Classified,
                 };
                 ghost.Info = ghost.Info with { Status = StatusOf(ghost.ChannelHz) };
                 ghost.ActivityFrom = ActivityFrom;
@@ -1308,7 +1330,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             if (Finder is { } f)
                 lock (f.SyncRoot)
                     if (f.FirstRowTime is { } a && f.LastRowTime is { } b) watched = (a, b);
-            store.SaveSignals(id, _all.Select(r => new SavedSignal(r.Info, r.Name, r.Tone, r.Heard, r.Digital, r.ClipPath)).ToList(), ended, watched);
+            store.SaveSignals(id, _all.Select(r => new SavedSignal(r.Info, r.Name, r.Tone, r.Heard, r.Digital, r.ClipPath, r.Classified)).ToList(), ended, watched);
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
@@ -1361,7 +1383,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             var hint = ContinuousSignals.Hint(ContinuousSignals.Classify(x.Info, sweep.BinHz)) ?? x.Info.Hint;
             _all.Add(new CandidateRow(x.Info with { Status = StatusOf(x.Info.ChannelHz), Hint = hint })
             {
-                Name = x.Name, Tone = x.Tone, Heard = x.Heard, Digital = x.Digital, Listened = x.ClipPath is not null, ClipPath = x.ClipPath,
+                Name = x.Name, Tone = x.Tone, Heard = x.Heard, Digital = x.Digital, Listened = x.ClipPath is not null, ClipPath = x.ClipPath, Classified = x.Classified,
             });
         }
         var lastSeen = saved.Count > 0 ? saved.Max(x => x.Info.LastSeen) : sweep.Started;
@@ -1422,6 +1444,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         UpdateComparison();
         UpdateSystems();
         HasLookups = _all.Any(r => r.Reference.Length > 0);
+        HasClassified = _all.Any(r => r.Classified.Length > 0);
         var rows = Comparing is null ? _all : _all.Concat(_ghosts).OrderBy(r => r.ChannelHz).ToList();
         var wanted = rows.Where(r => (!NewOnly || r.Info.Status == CandidateStatus.New)
                                   && (!HideIgnored || r.Info.Status != CandidateStatus.Ignored)
@@ -1551,7 +1574,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                 spectrum = new ReportSpectrum(f.Grid.StartHz, f.Grid.BinHz, [.. f.Grid.Average], [.. f.Grid.MaxHold]);
         var rows = _all.Concat(Comparing is null ? [] : _ghosts)
             .Where(r => !HideIgnored || r.Info.Status != CandidateStatus.Ignored)
-            .Select(r => new ReportSignal(r.Info, r.Name, r.Tone, r.Heard, r.System, r.Change, r.IsGhost, r.Reference))
+            .Select(r => new ReportSignal(r.Info, r.Name, r.Tone, r.Heard, r.System, r.Change, r.IsGhost, r.Reference, r.Classified))
             .ToList();
         var data = new SweepReportData(
             $"Sweep of {range.StartHz / 1e6:0.###}-{range.StopHz / 1e6:0.###} MHz, {started:yyyy-MM-dd HH:mm}",
@@ -1597,7 +1620,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         try
         {
             using var w = new StreamWriter(dlg.FileName);
-            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,Times on,First seen,Last seen,Band,Service,Modulation,Name,Hint,System,Status,Tone,Scanner heard,RadioReference");
+            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,Times on,First seen,Last seen,Band,Service,Modulation,Name,Hint,System,Status,Tone,Scanner heard,RadioReference,SDR heard");
             foreach (var r in _all)
             {
                 var c = r.Info;
@@ -1609,7 +1632,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                     (c.Duty * 100).ToString("0", CultureInfo.InvariantCulture), c.OnTime.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
                     c.Periods.Count.ToString(CultureInfo.InvariantCulture),
                     c.FirstSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), c.LastSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, r.System, c.Status.ToString(), r.Tone, r.Heard, r.Reference,
+                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, r.System, c.Status.ToString(), r.Tone, r.Heard, r.Reference, r.Classified,
                 ];
                 w.WriteLine(string.Join(",", cells.Select(Csv)));
             }

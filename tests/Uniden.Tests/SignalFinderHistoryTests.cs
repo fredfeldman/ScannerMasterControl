@@ -184,7 +184,7 @@ public class SignalStoreTests
             var id = store.BeginSweep(new DateTime(2026, 12, 3, 10, 0, 0), "HackRF", sweep, "United States");
             store.SaveSignals(id, [
                 new SavedSignal(Info(154_430_000, "VHF high 154.4300"), "Fire dispatch", "CTCSS 156.7", "Heard 3 s · CTCSS 156.7", false, @"C:\rec\a.wav"),
-                new SavedSignal(Info(155_340_000), "", "", "", true, null),
+                new SavedSignal(Info(155_340_000), "", "", "", true, null, "P25 control channel · NAC 293"),
             ]);
             var listed = Assert.Single(store.ListSweeps());
             Assert.Equal((id, "HackRF", 136_000_000L, 174_000_000L, 5_000.0, "United States", 2), (listed.Id, listed.Source, listed.StartHz, listed.StopHz, listed.BinHz, listed.BandPlan, listed.Signals));
@@ -197,6 +197,8 @@ public class SignalStoreTests
             Assert.Equal(("Fire dispatch", "CTCSS 156.7", "Heard 3 s · CTCSS 156.7", false, @"C:\rec\a.wav"), (fire.Name, fire.Tone, fire.Heard, fire.Digital, fire.ClipPath));
             Assert.Equal(Info(154_430_000, "VHF high 154.4300") with { IsOn = false, Periods = fire.Info.Periods }, fire.Info);
             Assert.True(loaded[1].Digital);
+            Assert.Equal("", fire.Classified);
+            Assert.Equal("P25 control channel · NAC 293", loaded[1].Classified);
             Assert.Null(loaded[1].ClipPath);
 
             // Saving again replaces the set and can mark the end; a later save without an end keeps it.

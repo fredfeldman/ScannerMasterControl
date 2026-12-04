@@ -141,6 +141,7 @@ public class HackRfTests
             "hackrf_usb_api_version_read", "hackrf_usb_board_id_name", "hackrf_set_sample_rate_manual", "hackrf_set_baseband_filter_bandwidth",
             "hackrf_set_lna_gain", "hackrf_set_vga_gain", "hackrf_set_amp_enable", "hackrf_init_sweep", "hackrf_start_rx_sweep",
             "hackrf_stop_rx", "hackrf_is_streaming", "hackrf_error_name",
+            "hackrf_set_freq", "hackrf_start_rx",   // Classify's capture: tunes and receives (hackrf_start_tx stays out)
             "bladerf_get_device_list", "bladerf_free_device_list", "bladerf_open", "bladerf_close", "bladerf_get_board_name",
             "bladerf_is_fpga_configured", "bladerf_get_frequency_range", "bladerf_set_sample_rate", "bladerf_set_bandwidth",
             "bladerf_set_gain_mode", "bladerf_set_gain", "bladerf_set_frequency", "bladerf_get_quick_tune", "bladerf_schedule_retune",

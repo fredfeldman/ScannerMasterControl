@@ -56,6 +56,7 @@ internal static unsafe class BladeRfNative
     public const int Rx0 = 0;                 // BLADERF_CHANNEL_RX(0)
     public const int DirectionRx = 0;         // BLADERF_RX
     public const int LayoutRxX1 = 0;          // BLADERF_RX_X1
+    public const int FormatSc16Q11 = 0;       // BLADERF_FORMAT_SC16_Q11
     public const int FormatSc16Q11Meta = 2;   // BLADERF_FORMAT_SC16_Q11_META
     public const int GainModeManual = 1;      // BLADERF_GAIN_MGC
     public const uint StatusOverrun = 1;      // BLADERF_META_STATUS_OVERRUN

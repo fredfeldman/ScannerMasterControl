@@ -15,7 +15,7 @@ public sealed record SavedSweep(long Id, DateTime Started, DateTime? Ended, stri
 }
 
 /// <summary>A found signal as kept in the store: the finder's measurements plus what the user added.</summary>
-public sealed record SavedSignal(CandidateInfo Info, string Name, string Tone, string Heard, bool Digital, string? ClipPath);
+public sealed record SavedSignal(CandidateInfo Info, string Name, string Tone, string Heard, bool Digital, string? ClipPath, string Classified = "");
 
 /// <summary>
 /// Sweeps and the signals found in them, in a small SQLite file (signals.db, next to calls.db), so a
@@ -82,6 +82,8 @@ public sealed class SignalStore : IDisposable
         AddColumn("signals", "level_spread_db", "REAL NOT NULL DEFAULT -1");
         AddColumn("sweeps", "first_row", "TEXT");
         AddColumn("sweeps", "last_row", "TEXT");
+        // Added in 1.23: what the SDR made of the signal (Classify).
+        AddColumn("signals", "classified", "TEXT NOT NULL DEFAULT ''");
     }
 
     private void AddColumn(string table, string column, string type)
@@ -164,19 +166,19 @@ public sealed class SignalStore : IDisposable
                 ins.Transaction = tx;
                 ins.CommandText = """
                     INSERT OR REPLACE INTO signals (sweep_id, channel_hz, measured_hz, bandwidth_hz, peak_db, snr_db, first_seen, last_seen, hits, on_visits,
-                        visits, on_time_s, band, service, modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s, level_spread_db)
+                        visits, on_time_s, band, service, modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s, level_spread_db, classified)
                     VALUES ($id, $ch, $meas, $bw, $peak, $snr, $first, $last, $hits, $on, $visits, $ontime, $band, $service, $mod, $sugg, $hint, $status,
-                        $name, $tone, $heard, $digital, $clip, $activity, $revisit, $spread);
+                        $name, $tone, $heard, $digital, $clip, $activity, $revisit, $spread, $classified);
                     """;
                 string[] names = ["$id", "$ch", "$meas", "$bw", "$peak", "$snr", "$first", "$last", "$hits", "$on", "$visits", "$ontime", "$band", "$service",
-                    "$mod", "$sugg", "$hint", "$status", "$name", "$tone", "$heard", "$digital", "$clip", "$activity", "$revisit", "$spread"];
+                    "$mod", "$sugg", "$hint", "$status", "$name", "$tone", "$heard", "$digital", "$clip", "$activity", "$revisit", "$spread", "$classified"];
                 var p = names.Select(n => ins.Parameters.Add(new SqliteParameter { ParameterName = n })).ToArray();
                 foreach (var s in signals)
                 {
                     var c = s.Info;
                     object?[] values = [sweepId, c.ChannelHz, c.MeasuredHz, c.BandwidthHz, c.PeakDb, c.SnrDb, Iso(c.FirstSeen), Iso(c.LastSeen), c.Hits, c.OnVisits,
                         c.Visits, c.OnTime.TotalSeconds, c.Band, c.Service, c.Modulation, c.SuggestedName, c.Hint, c.Status.ToString(),
-                        s.Name, s.Tone, s.Heard, s.Digital ? 1 : 0, s.ClipPath, EncodePeriods(c.Periods), c.Revisit.TotalSeconds, c.LevelSpreadDb];
+                        s.Name, s.Tone, s.Heard, s.Digital ? 1 : 0, s.ClipPath, EncodePeriods(c.Periods), c.Revisit.TotalSeconds, c.LevelSpreadDb, s.Classified];
                     for (var i = 0; i < p.Length; i++) p[i].Value = values[i] ?? DBNull.Value;
                     ins.ExecuteNonQuery();
                     count++;
@@ -227,7 +229,7 @@ public sealed class SignalStore : IDisposable
             using var cmd = _db.CreateCommand();
             cmd.CommandText = """
                 SELECT channel_hz, measured_hz, bandwidth_hz, peak_db, snr_db, first_seen, last_seen, hits, on_visits, visits, on_time_s, band, service,
-                       modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s, level_spread_db
+                       modulation, suggested, hint, status, name, tone, heard, digital, clip_path, activity, revisit_s, level_spread_db, classified
                 FROM signals WHERE sweep_id = $id ORDER BY channel_hz;
                 """;
             cmd.Parameters.AddWithValue("$id", sweepId);
@@ -244,7 +246,7 @@ public sealed class SignalStore : IDisposable
                     Revisit = TimeSpan.FromSeconds(r.GetDouble(23)),
                     LevelSpreadDb = (float)r.GetDouble(24),
                 };
-                list.Add(new SavedSignal(info, r.GetString(17), r.GetString(18), r.GetString(19), r.GetInt32(20) != 0, r.IsDBNull(21) ? null : r.GetString(21)));
+                list.Add(new SavedSignal(info, r.GetString(17), r.GetString(18), r.GetString(19), r.GetInt32(20) != 0, r.IsDBNull(21) ? null : r.GetString(21), r.GetString(25)));
             }
             return list;
         }

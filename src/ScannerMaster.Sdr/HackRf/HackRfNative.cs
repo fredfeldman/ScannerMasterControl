@@ -100,6 +100,12 @@ internal static unsafe class HackRfNative
     [DllImport(Lib, EntryPoint = "hackrf_start_rx_sweep", CallingConvention = CallingConvention.Cdecl)]
     public static extern int StartRxSweep(nint device, delegate* unmanaged[Cdecl]<HackRfTransfer*, int> callback, nint rxContext);
 
+    [DllImport(Lib, EntryPoint = "hackrf_set_freq", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int SetFreq(nint device, ulong freqHz);
+
+    [DllImport(Lib, EntryPoint = "hackrf_start_rx", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int StartRx(nint device, delegate* unmanaged[Cdecl]<HackRfTransfer*, int> callback, nint rxContext);
+
     [DllImport(Lib, EntryPoint = "hackrf_stop_rx", CallingConvention = CallingConvention.Cdecl)]
     public static extern int StopRx(nint device);
 

@@ -101,6 +101,18 @@ public class SweepReportTests
     }
 
     [Fact]
+    public void What_the_SDR_heard_gets_its_own_column_only_when_there_is_some()
+    {
+        var (f, s) = Simulated(30);
+        var data = Data(f, s, spectrum: false);
+        Assert.DoesNotContain("<th>SDR heard</th>", SweepReport.ToHtml(data));
+        var classified = data with { Signals = [.. data.Signals.Select((x, i) => i == 0 ? x with { Classified = "DMR repeater · colour code 1" } : x)] };
+        var html = SweepReport.ToHtml(classified);
+        Assert.Contains("<th>SDR heard</th>", html);
+        Assert.Contains("<td>DMR repeater &#183; colour code 1</td>", html);
+    }
+
+    [Fact]
     public void Activity_by_hour_counts_transmissions_but_not_signals_on_all_the_time()
     {
         var watchedFrom = T0;

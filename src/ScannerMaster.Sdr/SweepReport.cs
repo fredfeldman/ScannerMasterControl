@@ -6,7 +6,7 @@ namespace ScannerMaster.Sdr;
 
 /// <summary>One row of a report: the signal and what the user and the scanner added to it.</summary>
 public sealed record ReportSignal(CandidateInfo Info, string Name = "", string Tone = "", string Heard = "", string System = "", string Change = "",
-    bool Gone = false, string Reference = "");
+    bool Gone = false, string Reference = "", string Classified = "");
 
 /// <summary>The spectrum to draw: the sweep grid's average and max hold, one value per bin (NaN where nothing was seen).</summary>
 public sealed record ReportSpectrum(long StartHz, double BinHz, float[] Average, float[] MaxHold);
@@ -112,8 +112,10 @@ public static class SweepReport
         var hasSystem = signals.Any(s => s.System.Length > 0);
         var hasChange = signals.Any(s => s.Change.Length > 0);
         var hasReference = signals.Any(s => s.Reference.Length > 0);
+        var hasClassified = signals.Any(s => s.Classified.Length > 0);
         sb.Append("<h2>Signals</h2>\n<table class=\"sig\">\n<thead><tr><th>MHz</th><th>Name</th>");
         if (hasReference) sb.Append("<th>RadioReference</th>");
+        if (hasClassified) sb.Append("<th>SDR heard</th>");
         sb.Append("<th>Status</th>");
         if (hasChange) sb.Append("<th>Change</th>");
         if (hasSystem) sb.Append("<th>System</th>");
@@ -129,6 +131,7 @@ public static class SweepReport
             sb.Append("<td class=\"f\">").Append(H((c.ChannelHz / 1e6).ToString("0.00000", Inv))).Append("</td>");
             sb.Append("<td>").Append(H(s.Name.Length > 0 ? s.Name : c.SuggestedName)).Append("</td>");
             if (hasReference) sb.Append("<td>").Append(H(s.Reference)).Append("</td>");
+            if (hasClassified) sb.Append("<td>").Append(H(s.Classified)).Append("</td>");
             sb.Append("<td class=\"nw\"><span class=\"dot\"></span>").Append(H(c.Status.ToString())).Append("</td>");
             if (hasChange) sb.Append("<td>").Append(H(s.Change)).Append("</td>");
             if (hasSystem) sb.Append("<td class=\"nw\">").Append(H(s.System)).Append("</td>");

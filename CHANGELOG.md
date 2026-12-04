@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: classify signals with the SDR
+- A new **Classify** button beside **Report…** records 1.5 seconds of the selected signals (or, with none selected, every signal shown) with the sweep's own SDR and works out what each one is, without a scanner. The answer goes in a new **SDR heard** column:
+  - **P25**, with its NAC, and whether it's a control channel, voice or data;
+  - **DMR**, with its colour code, and whether it's a repeater, a radio or direct mode;
+  - **NXDN48** or **NXDN96**;
+  - other FSK by its baud rate (3600 baud is likely a Motorola control channel, 9600 EDACS or data);
+  - **analog FM** with its CTCSS tone, **AM**, **wide FM** (broadcast), or a **bare carrier** (often a birdie);
+  - **nothing on the air** when it was quiet during the recording.
+- Tones and NACs it reads fill in the Tone column where it's still empty, and the signal is marked digital or not, so **Add to list** and **Write system to card…** use it. A system whose control channel was classified as Motorola is offered as Motorola.
+- It works with a HackRF or bladeRF (through their libraries), hackrf_transfer or rtl_sdr (with those sources), and the simulation. A running sweep pauses while the SDR records, then carries on.
+- What it heard is kept with the saved sweep, and goes in the **Report** and **Export CSV**.
+- Tested with made-up signals and the simulation; not yet tried with a real SDR [verify].
+
 ## 1.22.0 (2026-12-04)
 
 ### Signal finder: RadioReference lookup

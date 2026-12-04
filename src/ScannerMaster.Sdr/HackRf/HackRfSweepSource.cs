@@ -111,7 +111,7 @@ public sealed class HackRfSweepSource(string? serial = null, string? folder = nu
         }
     }
 
-    private static unsafe nint Open(string? serial)
+    internal static unsafe nint Open(string? serial)
     {
         int result;
         nint device;
@@ -218,13 +218,13 @@ public sealed class HackRfSweepSource(string? serial = null, string? folder = nu
         public Exception? Failure;
     }
 
-    private static void Check(int result, string what)
+    internal static void Check(int result, string what)
     {
         if (result != HackRfNative.Success) throw new IOException($"{what} failed: {HackRfNative.ErrorText(result)} ({result}).");
     }
 
     /// <summary>Turns a missing or outdated libhackrf into a message the user can act on.</summary>
-    private static void Guard(Action action)
+    internal static void Guard(Action action)
     {
         try
         {

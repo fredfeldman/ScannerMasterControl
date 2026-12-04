@@ -227,6 +227,47 @@ internal sealed unsafe class NativeBladeRf : ISteppingRadio, IDisposable
         return RadioRead.Ok;
     }
 
+    /// <summary>
+    /// Receives <paramref name="count"/> samples at <paramref name="rate"/> tuned to <paramref name="centerHz"/>, after
+    /// throwing away the first tenth of a second while the tuning and gain settle. For one-off captures, not sweeps.
+    /// </summary>
+    public (float[] I, float[] Q) Capture(long centerHz, uint rate, int count, int gainDb, CancellationToken ct)
+    {
+        if (BladeRfNative.GetFrequencyRange(_device, BladeRfNative.Rx0, out var range) == 0 && range is not null)
+        {
+            var scale = range->Scale > 0 ? range->Scale : 1;
+            if (centerHz < range->Min * scale || centerHz > range->Max * scale)
+                throw new IOException($"This {Board} tunes {range->Min * scale / 1e6:0}-{range->Max * scale / 1e6:0} MHz.");
+        }
+        Check(BladeRfNative.SetSampleRate(_device, BladeRfNative.Rx0, rate, out _), "Setting the sample rate");
+        Check(BladeRfNative.SetBandwidth(_device, BladeRfNative.Rx0, 1_500_000, out _), "Setting the bandwidth");
+        Check(BladeRfNative.SetGainMode(_device, BladeRfNative.Rx0, BladeRfNative.GainModeManual), "Setting manual gain");
+        Check(BladeRfNative.SetGain(_device, BladeRfNative.Rx0, Math.Clamp(gainDb, -15, 60)), "Setting the gain");
+        Check(BladeRfNative.SetFrequency(_device, BladeRfNative.Rx0, (ulong)centerHz), $"Tuning to {centerHz / 1e6:0.###} MHz");
+        Check(BladeRfNative.SyncConfig(_device, BladeRfNative.LayoutRxX1, BladeRfNative.FormatSc16Q11, 16, 8192, 8, 3_500), "Setting up receiving");
+        Check(BladeRfNative.EnableModule(_device, BladeRfNative.Rx0, true), "Starting the receiver");
+        const int Block = 8192;
+        var skip = (int)(rate / 10);
+        var i = new float[count];
+        var q = new float[count];
+        var buffer = new short[2 * Block];
+        for (var done = -skip; done < count;)
+        {
+            ct.ThrowIfCancellationRequested();
+            int result;
+            fixed (short* p = buffer) result = BladeRfNative.SyncRx(_device, p, Block, null, ReadTimeoutMs);
+            if (result == BladeRfNative.ErrTimeout) throw new IOException("No data from the bladeRF for 2 seconds. Was it unplugged?");
+            if (result != 0) throw new IOException($"The bladeRF stopped sending ({BladeRfNative.ErrorText(result)}). Was it unplugged?");
+            for (var k = 0; k < Block && done < count; k++, done++)
+            {
+                if (done < 0) continue;
+                i[done] = buffer[2 * k] / 2048f;
+                q[done] = buffer[2 * k + 1] / 2048f;
+            }
+        }
+        return (i, q);
+    }
+
     public void Dispose()
     {
         BladeRfNative.EnableModule(_device, BladeRfNative.Rx0, false);

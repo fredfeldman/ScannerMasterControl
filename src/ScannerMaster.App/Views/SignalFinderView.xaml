@@ -172,6 +172,10 @@
                         <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="6,0,0,0" />
                         <Button Content="Report…" Command="{Binding ExportReportCommand}" Margin="6,0,0,0" AutomationProperties.Name="Save report"
                                 ToolTip="Save the sweep as a web page to keep, print or share: the spectrum (or, for a saved sweep, a map of the signals), activity by hour, systems, the comparison and repeat runs, and the signals with when each was on. It opens in your browser." />
+                        <Button Content="Classify" Command="{Binding ClassifyCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="18,0,0,0"
+                                AutomationProperties.Name="Classify with SDR"
+                                ToolTip="Record 1.5 seconds of the selected signals (or, with none selected, every signal shown) with the SDR and work out what they are: analog FM with its CTCSS tone, AM, P25 with its NAC, DMR with its colour code, NXDN or other FSK. Fills in tones and NACs that are still empty. A running sweep pauses meanwhile." />
+                        <Button Content="Stop" Command="{Binding StopClassifyingCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop classifying" />
                     </WrapPanel>
                 </DockPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
@@ -309,6 +313,8 @@
                                             Visibility="{Binding Source={x:Reference CompareProxy}, Path=DataContext.HasSystems, Converter={StaticResource BoolToVis}}" />
                         <DataGridTextColumn Header="Band" Binding="{Binding Band, Mode=OneWay}" Width="100" IsReadOnly="True" />
                         <DataGridTextColumn Header="Mode" Binding="{Binding Modulation, Mode=OneWay}" Width="62" IsReadOnly="True" />
+                        <DataGridTextColumn Header="SDR heard" Binding="{Binding Classified, Mode=OneWay}" Width="190" IsReadOnly="True"
+                                            Visibility="{Binding Source={x:Reference CompareProxy}, Path=DataContext.HasClassified, Converter={StaticResource BoolToVis}}" />
                         <DataGridTextColumn Header="Tone" Binding="{Binding Tone}" Width="100" />
                         <DataGridTextColumn Header="Width" Binding="{Binding Bandwidth, Mode=OneWay}" Width="70" IsReadOnly="True" />
                         <DataGridTextColumn Header="Peak dB" Binding="{Binding Peak, Mode=OneWay}" Width="76" IsReadOnly="True" />
