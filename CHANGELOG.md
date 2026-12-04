@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.25.0 (2026-12-04)
 
 ### Signal finder: scan with the SDR
 - **Scan** makes the SDR a scanner over the found signals, with no scanner needed. It uses the selected signals (two or more) or every signal shown, leaving out ignored ones. It stops on each one in use, plays it and carries on after 2 seconds of quiet.
