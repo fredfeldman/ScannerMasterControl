@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.20.0 (2026-12-03)
 
 ### Signal finder: alerts
 - A new **Alerts** row. **New signals** shows a Windows notification when a sweep finds a signal that isn't in your lists and isn't ignored. **Gone quiet** shows one when a signal that was on all the time (a control channel, a link) has been off for 2 minutes, and again when it's back. Both are off by default.
