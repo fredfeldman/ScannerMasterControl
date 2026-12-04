@@ -118,6 +118,9 @@ public sealed class SignalFinderSettings
     public double SdrSquelchDb { get; set; } = 6;
     public double SdrVolume { get; set; } = 70;
     public bool SdrRecord { get; set; }
+
+    /// <summary>Which group of tools under the spectrum is shown: saved sweeps, the SDR, or identify.</summary>
+    public int ToolsTab { get; set; }
 }
 
 /// <summary>

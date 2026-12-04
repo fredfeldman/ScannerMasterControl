@@ -130,9 +130,9 @@
 
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="5*" MinHeight="160" />
+                <RowDefinition Height="2*" MinHeight="160" />
                 <RowDefinition Height="8" />
-                <RowDefinition Height="4*" MinHeight="140" />
+                <RowDefinition Height="3*" MinHeight="140" />
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" CornerRadius="4" ClipToBounds="True">
@@ -178,86 +178,128 @@
                         <Button Content="Stop" Command="{Binding StopClassifyingCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop classifying" />
                     </WrapPanel>
                 </DockPanel>
-                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                    <TextBlock Text="Saved sweeps" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox Width="420" ItemsSource="{Binding SavedSweeps}" SelectedItem="{Binding SavedSweep}" AutomationProperties.Name="Saved sweeps"
-                              ToolTip="Every sweep that found something is kept (the last 500), with the names, tones and scanner results you added" />
-                    <Button Content="Open" Command="{Binding OpenSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Open saved sweep"
-                            ToolTip="Show that sweep's signals to review, add to a list, export or listen to again" />
-                    <Button Content="Delete" Command="{Binding DeleteSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Delete saved sweep" />
-                    <TextBlock Text="Showing a saved sweep" Foreground="#FF6FA8FF" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"
-                               Visibility="{Binding IsReviewing, Converter={StaticResource BoolToVis}}" />
-                    <TextBlock Text="Compare with" VerticalAlignment="Center" Margin="16,0,6,0" />
-                    <ComboBox Width="360" ItemsSource="{Binding CompareTargets}" SelectedItem="{Binding CompareWith}" AutomationProperties.Name="Compare with"
-                              ToolTip="An earlier saved sweep that covers some of the same range" />
-                    <Button Content="Compare" Command="{Binding CompareCommand}" Margin="6,0,0,0"
-                            ToolTip="Mark each signal new, gone or changed (busier, quieter, stronger, weaker, a different tone) against that sweep, over the range both covered" />
-                    <Button Content="Stop comparing" Command="{Binding StopComparingCommand}" Margin="6,0,0,0" />
-                    <CheckBox Content="Changes only" IsChecked="{Binding ChangesOnly}" VerticalAlignment="Center" Margin="10,0,0,0"
-                              Visibility="{Binding IsComparing, Converter={StaticResource BoolToVis}}"
-                              ToolTip="Hide the signals that are the same in both sweeps" />
-                </WrapPanel>
-                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                    <TextBlock Text="Listen with SDR" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <Button Content="Listen" Command="{Binding ListenSdrCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
-                            AutomationProperties.Name="Listen with SDR"
-                            ToolTip="Play the selected signal through the PC's speakers with the SDR chosen as the source: no scanner needed. Pressing it on another signal moves to that one. A running sweep pauses meanwhile and carries on when you stop. The SDR can't decode digital voice (P25, DMR, NXDN)." />
-                    <Button Content="Stop" Command="{Binding StopSdrListeningCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop listening with SDR" />
-                    <ComboBox Width="80" ItemsSource="{Binding SdrModes}" SelectedItem="{Binding SdrMode}" Margin="10,0,0,0" AutomationProperties.Name="SDR listen mode"
-                              ToolTip="Auto: AM for aircraft and CB, wide FM for broadcast, FM otherwise (or what Classify heard)" />
-                    <TextBlock Text="Squelch" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <Slider Width="100" Minimum="0" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SdrSquelchDb}" VerticalAlignment="Center"
-                            AutomationProperties.Name="SDR squelch" ToolTip="How far the signal must be over the noise to be heard, in dB (0 leaves it open)" />
-                    <TextBlock Text="{Binding SdrSquelchDb, StringFormat={}{0:0} dB}" VerticalAlignment="Center" Width="38" Margin="4,0,0,0" />
-                    <TextBlock Text="Volume" VerticalAlignment="Center" Margin="8,0,6,0" />
-                    <Slider Width="90" Minimum="0" Maximum="100" Value="{Binding SdrVolume}" VerticalAlignment="Center" AutomationProperties.Name="SDR volume" />
-                    <CheckBox Content="Record" IsChecked="{Binding SdrRecord}" VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.Name="Record SDR audio"
-                              ToolTip="Save each transmission heard as a WAV file, in the SDR folder inside the scanner tab's recordings folder. The newest becomes the signal's clip (Play clip)." />
-                    <ProgressBar Width="80" Height="10" Minimum="0" Maximum="40" Value="{Binding SdrSnrDb, Mode=OneWay}" Margin="12,0,0,0" VerticalAlignment="Center"
-                                 AutomationProperties.Name="SDR signal" Visibility="{Binding IsSdrListening, Converter={StaticResource BoolToVis}}" />
-                    <TextBlock Text="{Binding SdrMeter}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                </WrapPanel>
-                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                    <TextBlock Text="Identify with" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox Width="170" ItemsSource="{Binding Scanners}" SelectedItem="{Binding ListenScanner}" AutomationProperties.Name="Scanner to listen with"
-                              ToolTip="A connected scanner. It is tuned to the selected signal and reports the tone, DCS code or NAC it hears">
-                        <!-- Explicit: the app's implicit template for a scanner is its whole tab. -->
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Name}" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <TextBlock Text="for" VerticalAlignment="Center" Margin="8,0,6,0" />
-                    <TextBox Width="40" Text="{Binding ListenSeconds, UpdateSourceTrigger=LostFocus}" VerticalContentAlignment="Center" AutomationProperties.Name="Listen seconds" />
-                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
-                    <Button Content="Listen on scanner" Command="{Binding ListenOnScannerCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="8,0,0,0"
-                            ToolTip="Hold the scanner on the selected signal (quick search hold) and fill in its tone or NAC and whether it's digital. The scanner stays there afterwards until you set it scanning again." />
-                    <Button Content="Identify all new" Command="{Binding IdentifyAllCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0"
-                            ToolTip="Listen to every new signal not yet identified, one after another (or to the selected ones, when several are selected): signals on the air now first, then the busiest. Where nothing is heard it tries again later, up to 3 times." />
-                    <CheckBox Content="Keep going" IsChecked="{Binding KeepIdentifying}" VerticalAlignment="Center" Margin="8,0,0,0"
-                              ToolTip="While a sweep runs, keep waiting for new signals and identify them as they're found, until you press Stop" />
-                    <Button Content="Stop" Command="{Binding StopListeningCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop listening" />
-                    <Button Content="Play clip" Command="{Binding PlayClipCommand}" CommandParameter="{Binding SelectedCandidate}" Margin="6,0,0,0"
-                            ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
-                    <!-- RadioReference lookups share the row (it wraps when the window is narrow). -->
-                    <TextBlock Text="RadioReference" VerticalAlignment="Center" Margin="24,0,8,0" />
-                    <Button Content="Look up" Command="{Binding LookUpCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
-                            AutomationProperties.Name="Look up in RadioReference"
-                            ToolTip="Look the selected signals (or, with none or one selected, every signal shown) up in the RadioReference database for your county: fills in names and tones you haven't changed, and matches the possible trunked systems to real systems and sites" />
-                    <CheckBox Content="Ask again" IsChecked="{Binding LookUpRefresh}" VerticalAlignment="Center" Margin="8,0,0,0"
-                              ToolTip="Ignore the lookups kept from the last two weeks and ask RadioReference again" />
-                    <Button Content="Stop" Command="{Binding StopLookUpCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop lookup" />
-                    <Button Content="Account…" Command="{Binding RadioReferenceAccountCommand}" Margin="6,0,0,0" AutomationProperties.Name="RadioReference account"
-                            AutomationProperties.HelpText="{Binding RadioReferenceStatus}" ToolTipService.ShowOnDisabled="True">
-                        <Button.ToolTip>
-                            <TextBlock>
-                                <Run Text="Your RadioReference Premium login, the API key and your ZIP code." /><LineBreak />
-                                <Run Text="{Binding RadioReferenceStatus, Mode=OneWay}" />
-                            </TextBlock>
-                        </Button.ToolTip>
-                    </Button>
-                </WrapPanel>
+                <!-- Tools for the found signals, one group at a time, so the list keeps its room. -->
+                <TabControl DockPanel.Dock="Top" Margin="0,0,0,4" Padding="2,6,2,0" SelectedIndex="{Binding ToolsTab}" AutomationProperties.Name="Signal tools">
+                    <TabItem Header="Saved sweeps and compare">
+                        <StackPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock Text="Saved sweeps" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <ComboBox Width="420" ItemsSource="{Binding SavedSweeps}" SelectedItem="{Binding SavedSweep}" AutomationProperties.Name="Saved sweeps"
+                                      ToolTip="Every sweep that found something is kept (the last 500), with the names, tones and scanner results you added" />
+                            <Button Content="Open" Command="{Binding OpenSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Open saved sweep"
+                                    ToolTip="Show that sweep's signals to review, add to a list, export or listen to again" />
+                            <Button Content="Delete" Command="{Binding DeleteSweepCommand}" Margin="6,0,0,0" AutomationProperties.Name="Delete saved sweep" />
+                            <TextBlock Text="Showing a saved sweep" Foreground="#FF6FA8FF" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"
+                                       Visibility="{Binding IsReviewing, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="Compare with" VerticalAlignment="Center" Margin="16,0,6,0" />
+                            <ComboBox Width="360" ItemsSource="{Binding CompareTargets}" SelectedItem="{Binding CompareWith}" AutomationProperties.Name="Compare with"
+                                      ToolTip="An earlier saved sweep that covers some of the same range" />
+                            <Button Content="Compare" Command="{Binding CompareCommand}" Margin="6,0,0,0"
+                                    ToolTip="Mark each signal new, gone or changed (busier, quieter, stronger, weaker, a different tone) against that sweep, over the range both covered" />
+                            <Button Content="Stop comparing" Command="{Binding StopComparingCommand}" Margin="6,0,0,0" />
+                            <CheckBox Content="Changes only" IsChecked="{Binding ChangesOnly}" VerticalAlignment="Center" Margin="10,0,0,0"
+                                      Visibility="{Binding IsComparing, Converter={StaticResource BoolToVis}}"
+                                      ToolTip="Hide the signals that are the same in both sweeps" />
+                        </WrapPanel>
+                        </StackPanel>
+                    </TabItem>
+                    <TabItem Header="Listen and scan with SDR">
+                        <StackPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock Text="Listen with SDR" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Content="Listen" Command="{Binding ListenSdrCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
+                                    AutomationProperties.Name="Listen with SDR"
+                                    ToolTip="Play the selected signal through the PC's speakers with the SDR chosen as the source: no scanner needed. Pressing it on another signal moves to that one. A running sweep pauses meanwhile and carries on when you stop. The SDR can't decode digital voice (P25, DMR, NXDN)." />
+                            <Button Content="Stop" Command="{Binding StopSdrListeningCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop listening with SDR" />
+                            <ComboBox Width="80" ItemsSource="{Binding SdrModes}" SelectedItem="{Binding SdrMode}" Margin="10,0,0,0" AutomationProperties.Name="SDR listen mode"
+                                      ToolTip="Auto: AM for aircraft and CB, wide FM for broadcast, FM otherwise (or what Classify heard)" />
+                            <TextBlock Text="Squelch" VerticalAlignment="Center" Margin="12,0,6,0" />
+                            <Slider Width="100" Minimum="0" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SdrSquelchDb}" VerticalAlignment="Center"
+                                    AutomationProperties.Name="SDR squelch" ToolTip="How far the signal must be over the noise to be heard, in dB (0 leaves it open)" />
+                            <TextBlock Text="{Binding SdrSquelchDb, StringFormat={}{0:0} dB}" VerticalAlignment="Center" Width="38" Margin="4,0,0,0" />
+                            <TextBlock Text="Volume" VerticalAlignment="Center" Margin="8,0,6,0" />
+                            <Slider Width="90" Minimum="0" Maximum="100" Value="{Binding SdrVolume}" VerticalAlignment="Center" AutomationProperties.Name="SDR volume" />
+                            <CheckBox Content="Record" IsChecked="{Binding SdrRecord}" VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.Name="Record SDR audio"
+                                      ToolTip="Save each transmission heard as a WAV file, in the SDR folder inside the scanner tab's recordings folder. The newest becomes the signal's clip (Play clip)." />
+                        </WrapPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock Text="Scan with SDR" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Content="Scan" Command="{Binding ScanSdrCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
+                                    AutomationProperties.Name="Scan with SDR"
+                                    ToolTip="Scan the selected signals (two or more), or every signal shown, with the SDR as a scanner would: stop on each one in use and play it, then carry on after 2 seconds of quiet. It checks every signal within the SDR's bandwidth at once. Uses the mode, squelch, volume and Record above; Stop above ends it." />
+                            <Button Content="Skip" Command="{Binding SkipSdrCommand}" Margin="6,0,0,0" AutomationProperties.Name="Skip SDR channel"
+                                    ToolTip="Leave the signal being heard and carry on scanning" />
+                            <CheckBox Content="Hold" IsChecked="{Binding SdrHold}" VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.Name="Hold SDR scan"
+                                      ToolTip="Stay on the signal being heard, even when it goes quiet" />
+                            <Button Content="Lock out" Command="{Binding LockOutSdrCommand}" Margin="8,0,0,0" AutomationProperties.Name="Lock out SDR channel"
+                                    ToolTip="Leave the signal being heard (or, between signals, the selected one) out of the scan until Unlock all" />
+                            <Button Content="Unlock all" Command="{Binding UnlockAllSdrCommand}" Margin="6,0,0,0" AutomationProperties.Name="Unlock all SDR channels" />
+                            <Button Content="Priority" Command="{Binding PrioritySdrCommand}" Margin="12,0,0,0" AutomationProperties.Name="SDR priority channel"
+                                    ToolTip="Make the selected signal the priority channel (press again on it to clear): it is checked after every other stretch of the band, and takes over from a signal near it as soon as it is in use" />
+                            <TextBlock Text="{Binding SdrPriority}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            <Button Content="Clear log" Command="{Binding ClearScanLogCommand}" Margin="12,0,0,0" AutomationProperties.Name="Clear SDR scan log"
+                                    Visibility="{Binding HasScanLog, Converter={StaticResource BoolToVis}}" />
+                            <ProgressBar Width="80" Height="10" Minimum="0" Maximum="40" Value="{Binding SdrSnrDb, Mode=OneWay}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                         AutomationProperties.Name="SDR signal" Visibility="{Binding IsSdrListening, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding SdrMeter}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </WrapPanel>
+                        <ListBox DockPanel.Dock="Top" ItemsSource="{Binding ScanLog}" Height="72" Margin="0,0,0,2" AutomationProperties.Name="SDR scan log"
+                                 Visibility="{Binding HasScanLog, Converter={StaticResource BoolToVis}}"
+                                 ToolTip="What the scan stopped on, newest first: the time, the signal, how long, and how strong">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="4,0" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                        </ListBox>
+                        </StackPanel>
+                    </TabItem>
+                    <TabItem Header="Identify with scanner, RadioReference">
+                        <StackPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock Text="Identify with" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <ComboBox Width="170" ItemsSource="{Binding Scanners}" SelectedItem="{Binding ListenScanner}" AutomationProperties.Name="Scanner to listen with"
+                                      ToolTip="A connected scanner. It is tuned to the selected signal and reports the tone, DCS code or NAC it hears">
+                                <!-- Explicit: the app's implicit template for a scanner is its whole tab. -->
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBlock Text="for" VerticalAlignment="Center" Margin="8,0,6,0" />
+                            <TextBox Width="40" Text="{Binding ListenSeconds, UpdateSourceTrigger=LostFocus}" VerticalContentAlignment="Center" AutomationProperties.Name="Listen seconds" />
+                            <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
+                            <Button Content="Listen on scanner" Command="{Binding ListenOnScannerCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="8,0,0,0"
+                                    ToolTip="Hold the scanner on the selected signal (quick search hold) and fill in its tone or NAC and whether it's digital. The scanner stays there afterwards until you set it scanning again." />
+                            <Button Content="Identify all new" Command="{Binding IdentifyAllCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0"
+                                    ToolTip="Listen to every new signal not yet identified, one after another (or to the selected ones, when several are selected): signals on the air now first, then the busiest. Where nothing is heard it tries again later, up to 3 times." />
+                            <CheckBox Content="Keep going" IsChecked="{Binding KeepIdentifying}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                      ToolTip="While a sweep runs, keep waiting for new signals and identify them as they're found, until you press Stop" />
+                            <Button Content="Stop" Command="{Binding StopListeningCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop listening" />
+                            <Button Content="Play clip" Command="{Binding PlayClipCommand}" CommandParameter="{Binding SelectedCandidate}" Margin="6,0,0,0"
+                                    ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
+                            <!-- RadioReference lookups share the row (it wraps when the window is narrow). -->
+                            <TextBlock Text="RadioReference" VerticalAlignment="Center" Margin="24,0,8,0" />
+                            <Button Content="Look up" Command="{Binding LookUpCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
+                                    AutomationProperties.Name="Look up in RadioReference"
+                                    ToolTip="Look the selected signals (or, with none or one selected, every signal shown) up in the RadioReference database for your county: fills in names and tones you haven't changed, and matches the possible trunked systems to real systems and sites" />
+                            <CheckBox Content="Ask again" IsChecked="{Binding LookUpRefresh}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                      ToolTip="Ignore the lookups kept from the last two weeks and ask RadioReference again" />
+                            <Button Content="Stop" Command="{Binding StopLookUpCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop lookup" />
+                            <Button Content="Account…" Command="{Binding RadioReferenceAccountCommand}" Margin="6,0,0,0" AutomationProperties.Name="RadioReference account"
+                                    AutomationProperties.HelpText="{Binding RadioReferenceStatus}" ToolTipService.ShowOnDisabled="True">
+                                <Button.ToolTip>
+                                    <TextBlock>
+                                        <Run Text="Your RadioReference Premium login, the API key and your ZIP code." /><LineBreak />
+                                        <Run Text="{Binding RadioReferenceStatus, Mode=OneWay}" />
+                                    </TextBlock>
+                                </Button.ToolTip>
+                            </Button>
+                        </WrapPanel>
+                        </StackPanel>
+                    </TabItem>
+                </TabControl>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" />
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding SystemsSummary}" Foreground="#FF6FA8FF" Margin="0,4,0,0" TextWrapping="Wrap"
                            Visibility="{Binding HasSystems, Converter={StaticResource BoolToVis}}"

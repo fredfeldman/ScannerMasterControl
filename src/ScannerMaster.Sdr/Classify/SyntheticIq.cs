@@ -31,10 +31,38 @@ public static class SyntheticIq
         var n = (int)(sampleRate * seconds);
         var i = new float[n];
         var q = new float[n];
-        var signalHz = targetHz - center + s.OffsetHz;
+        AddSignal(i, q, s, targetHz - center + s.OffsetHz, 1.0, sampleRate, random);
+        var noise = s.Kind == SyntheticKind.Noise ? 0.01 : Math.Sqrt(Math.Pow(10, -s.SnrDb / 10) * sampleRate / 12_500 / 2);
+        AddNoise(i, q, noise, random);
+        return new IqCapture(i, q, sampleRate, center);
+    }
+
+    /// <summary>
+    /// Several made-up signals at once (each at its frequency plus its <see cref="SyntheticSignal.OffsetHz"/>, at its
+    /// <see cref="SyntheticSignal.SnrDb"/>) over one noise floor, as an SDR hears a stretch of a band.
+    /// </summary>
+    public static IqCapture MakeMany(IEnumerable<(long Hz, SyntheticSignal Signal)> signals, long centerHz, double sampleRate, double seconds, int seed = 1)
+    {
+        const double Sigma = 0.02;
+        var random = new Random(seed);
+        var n = (int)(sampleRate * seconds);
+        var i = new float[n];
+        var q = new float[n];
+        foreach (var (hz, s) in signals)
+        {
+            if (s.Kind == SyntheticKind.Noise) continue;
+            var amplitude = Math.Sqrt(Math.Pow(10, s.SnrDb / 10) * 2 * Sigma * Sigma * 12_500 / sampleRate);
+            AddSignal(i, q, s, hz - centerHz + s.OffsetHz, amplitude, sampleRate, random);
+        }
+        AddNoise(i, q, Sigma, random);
+        return new IqCapture(i, q, sampleRate, centerHz);
+    }
+
+    private static void AddSignal(float[] i, float[] q, SyntheticSignal s, double signalHz, double scale, double sampleRate, Random random)
+    {
+        var n = i.Length;
         var freq = Frequency(s, sampleRate, n, random);
         var phase = 0.0;
-        var noise = s.Kind == SyntheticKind.Noise ? 0.01 : Math.Sqrt(Math.Pow(10, -s.SnrDb / 10) * sampleRate / 12_500 / 2);
         var speech = Speech(sampleRate, n, random);
         for (var k = 0; k < n; k++)
         {
@@ -48,11 +76,20 @@ public static class SyntheticIq
             if (!on) amplitude = 0;
             phase += 2 * Math.PI * (signalHz + freq[k]) / sampleRate;
             if (phase > Math.PI) phase -= 2 * Math.PI * Math.Floor((phase + Math.PI) / (2 * Math.PI));
+            if (phase < -Math.PI) phase += 2 * Math.PI * Math.Floor((Math.PI - phase) / (2 * Math.PI));
             var (sin, cos) = Math.SinCos(phase);
-            i[k] = (float)(amplitude * cos + noise * Gaussian(random));
-            q[k] = (float)(amplitude * sin + noise * Gaussian(random));
+            i[k] += (float)(scale * amplitude * cos);
+            q[k] += (float)(scale * amplitude * sin);
         }
-        return new IqCapture(i, q, sampleRate, center);
+    }
+
+    private static void AddNoise(float[] i, float[] q, double sigma, Random random)
+    {
+        for (var k = 0; k < i.Length; k++)
+        {
+            i[k] += (float)(sigma * Gaussian(random));
+            q[k] += (float)(sigma * Gaussian(random));
+        }
     }
 
     /// <summary>The frequency deviation, sample by sample.</summary>

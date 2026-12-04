@@ -69,8 +69,9 @@ public sealed partial class SignalFinderViewModel
     {
         _s.SdrListenMode = value;
         _app.Save();
-        // A different mode needs a new demodulator: start again on the same signal.
-        if (IsSdrListening && SdrRow is { } row) _ = ListenWithSdrAsync(row);
+        // A different mode needs a new demodulator: start again on the same signal, or scan the same signals.
+        if (IsSdrScanning) _ = ScanWithSdrAsync(_scanRows);
+        else if (IsSdrListening && SdrRow is { } row) _ = ListenWithSdrAsync(row);
     }
 
     private bool CanListenWithSdr() => !IsClassifying;
@@ -237,6 +238,7 @@ public sealed partial class SignalFinderViewModel
             try { await task; } catch (OperationCanceledException) { }
         }
         cts?.Dispose();
+        EndScanning();
         IsSdrListening = false;
         SdrRow = null;
         SdrMeter = "";

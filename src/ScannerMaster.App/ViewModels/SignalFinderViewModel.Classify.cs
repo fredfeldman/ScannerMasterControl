@@ -16,7 +16,7 @@ namespace ScannerMaster.App.ViewModels;
 /// </summary>
 public sealed partial class SignalFinderViewModel
 {
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(StopClassifyingCommand), nameof(ListenSdrCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(StopClassifyingCommand), nameof(ListenSdrCommand), nameof(ScanSdrCommand))]
     private bool _isClassifying;
 
     /// <summary>Some signal has been classified, so the Classified column shows.</summary>

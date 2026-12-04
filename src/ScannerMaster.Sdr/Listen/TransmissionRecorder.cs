@@ -21,6 +21,9 @@ public sealed class TransmissionRecorder(string folder, long frequencyHz, Func<D
     private long _audioSamples;
     private double _closedSeconds;
 
+    /// <summary>The frequency the files are named after.</summary>
+    public long FrequencyHz => frequencyHz;
+
     /// <summary>Files kept so far.</summary>
     public List<string> Saved { get; } = [];
 

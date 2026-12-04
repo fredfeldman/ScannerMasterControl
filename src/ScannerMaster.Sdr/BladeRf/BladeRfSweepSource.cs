@@ -236,7 +236,7 @@ internal sealed unsafe class NativeBladeRf : ISteppingRadio, IDisposable
         var i = new float[count];
         var q = new float[count];
         var done = -(int)(rate / 10);
-        Receive(centerHz, rate, gainDb, (bi, bq) =>
+        Receive(centerHz, rate, gainDb, (bi, bq, _) =>
         {
             for (var k = 0; k < bi.Length && done < count; k++, done++)
             {
@@ -251,9 +251,11 @@ internal sealed unsafe class NativeBladeRf : ISteppingRadio, IDisposable
 
     /// <summary>
     /// Receives continuously at <paramref name="rate"/> tuned to <paramref name="centerHz"/>, handing each block of
-    /// 8192 samples to <paramref name="onBlock"/> until it returns false or <paramref name="ct"/> is cancelled.
+    /// 8192 samples and the frequency it was received at to <paramref name="onBlock"/> until it returns false or
+    /// <paramref name="ct"/> is cancelled. When <paramref name="retune"/> gives a new frequency the radio is retuned
+    /// between blocks, and the next few blocks (while it settles) are dropped.
     /// </summary>
-    public void Receive(long centerHz, uint rate, int gainDb, Func<float[], float[], bool> onBlock, CancellationToken ct)
+    public void Receive(long centerHz, uint rate, int gainDb, Func<float[], float[], long, bool> onBlock, CancellationToken ct, Func<long>? retune = null)
     {
         if (BladeRfNative.GetFrequencyRange(_device, BladeRfNative.Rx0, out var range) == 0 && range is not null)
         {
@@ -270,13 +272,26 @@ internal sealed unsafe class NativeBladeRf : ISteppingRadio, IDisposable
         Check(BladeRfNative.EnableModule(_device, BladeRfNative.Rx0, true), "Starting the receiver");
         const int Block = 8192;
         var buffer = new short[2 * Block];
+        var skip = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
+            if (retune?.Invoke() is { } wanted && wanted != centerHz)
+            {
+                CheckRange([wanted]);
+                Check(BladeRfNative.SetFrequency(_device, BladeRfNative.Rx0, (ulong)wanted), $"Tuning to {wanted / 1e6:0.###} MHz");
+                centerHz = wanted;
+                skip = 3;
+            }
             int result;
             fixed (short* p = buffer) result = BladeRfNative.SyncRx(_device, p, Block, null, ReadTimeoutMs);
             if (result == BladeRfNative.ErrTimeout) throw new IOException("No data from the bladeRF for 2 seconds. Was it unplugged?");
             if (result != 0) throw new IOException($"The bladeRF stopped sending ({BladeRfNative.ErrorText(result)}). Was it unplugged?");
+            if (skip > 0)
+            {
+                skip--;
+                continue;
+            }
             var i = new float[Block];
             var q = new float[Block];
             for (var k = 0; k < Block; k++)
@@ -284,7 +299,7 @@ internal sealed unsafe class NativeBladeRf : ISteppingRadio, IDisposable
                 i[k] = buffer[2 * k] / 2048f;
                 q[k] = buffer[2 * k + 1] / 2048f;
             }
-            if (!onBlock(i, q)) return;
+            if (!onBlock(i, q, centerHz)) return;
         }
     }
 

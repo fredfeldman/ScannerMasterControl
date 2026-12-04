@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: scan with the SDR
+- **Scan** makes the SDR a scanner over the found signals, with no scanner needed. It uses the selected signals (two or more) or every signal shown, leaving out ignored ones. It stops on each one in use, plays it and carries on after 2 seconds of quiet.
+- It checks every signal within the SDR's bandwidth at once, so a band's signals are covered in a few hops. The HackRF and bladeRF retune without stopping. hackrf_transfer and rtl_sdr restart at each hop, which is slower.
+- **Skip** moves on. **Hold** stays on the signal being heard. **Lock out** leaves a signal out until **Unlock all**.
+- **Priority** makes the selected signal the priority channel. It is checked after every other stretch of the band, and takes over as soon as it is in use.
+- It shares the mode, squelch, volume and **Record** with Listen, and **Stop** ends either. With Record on, each stop is saved as a WAV file and becomes the signal's clip.
+- A log lists each stop: when, which signal, how long and how strong.
+- The tools under the spectrum are now grouped in three tabs so the signal list keeps its room: **Saved sweeps and compare**, **Listen and scan with SDR**, and **Identify with scanner, RadioReference**. The spectrum also takes a little less of the height; drag the bar between them to change it.
+- hackrf_transfer and rtl_sdr: a read that ended halfway through a sample swapped I and Q for the rest of the recording. Fixed.
+- Tested with made-up signals and the simulation; not yet tried with a real SDR [verify].
+
 ## 1.24.0 (2026-12-04)
 
 ### Signal finder: listen with the SDR

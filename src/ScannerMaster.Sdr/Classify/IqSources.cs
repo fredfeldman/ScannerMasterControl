@@ -21,11 +21,27 @@ public interface IIqSource
     /// <summary>Records <see cref="IqSources.Seconds"/> of samples around <paramref name="targetHz"/>, with the sweep's gains.</summary>
     Task<IqCapture> CaptureAsync(long targetHz, SweepSettings gains, CancellationToken ct);
 
+    /// <summary>The sample rate of <see cref="StreamAsync"/>.</summary>
+    double SampleRate { get; }
+
     /// <summary>
-    /// Receives around <paramref name="targetHz"/> until <paramref name="ct"/> is cancelled (or the enumeration is
-    /// abandoned), in blocks of a few tens of milliseconds, for listening. The radio is tuned as for a capture.
+    /// Receives until <paramref name="ct"/> is cancelled (or the enumeration is abandoned), in blocks of a few tens of
+    /// milliseconds, tuned to <see cref="IqTuning.CenterHz"/>. Changing that while the stream runs retunes the radio:
+    /// each block carries the centre it was received at, and blocks received while the radio settled are dropped.
     /// </summary>
-    IAsyncEnumerable<IqCapture> StreamAsync(long targetHz, SweepSettings gains, CancellationToken ct);
+    IAsyncEnumerable<IqCapture> StreamAsync(IqTuning tuning, SweepSettings gains, CancellationToken ct);
+}
+
+/// <summary>Where a stream is tuned; the listener may change it while the stream runs.</summary>
+public sealed class IqTuning(long centerHz)
+{
+    private long _centerHz = centerHz;
+
+    public long CenterHz
+    {
+        get => Interlocked.Read(ref _centerHz);
+        set => Interlocked.Exchange(ref _centerHz, value);
+    }
 }
 
 /// <summary>The radios that can record IQ for classifying, and what they share.</summary>
@@ -38,6 +54,10 @@ public static class IqSources
     public const long TuneBelowHz = 250_000;
 
     public static long CenterFor(long targetHz) => targetHz - TuneBelowHz;
+
+    /// <summary>Receives around one signal, tuned as for a capture (<see cref="TuneBelowHz"/> below it).</summary>
+    public static IAsyncEnumerable<IqCapture> StreamAsync(this IIqSource source, long targetHz, SweepSettings gains, CancellationToken ct) =>
+        source.StreamAsync(new IqTuning(CenterFor(targetHz)), gains, ct);
 
     /// <summary>A bounded queue of blocks between a radio's own thread and the listener; the oldest go if the listener falls behind.</summary>
     internal static Channel<IqCapture> Queue() =>
@@ -74,6 +94,8 @@ public sealed class HackRfIqSource(string? serial = null, string? folder = null)
     private const uint Rate = 2_000_000;
 
     public string Name => "HackRF";
+
+    public double SampleRate => Rate;
 
     public Task<IqCapture> CaptureAsync(long targetHz, SweepSettings gains, CancellationToken ct) =>
         Task.Factory.StartNew(() => Capture(targetHz, gains, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -133,10 +155,10 @@ public sealed class HackRfIqSource(string? serial = null, string? folder = null)
         return new IqCapture(i, q, Rate, IqSources.CenterFor(targetHz));
     }
 
-    public async IAsyncEnumerable<IqCapture> StreamAsync(long targetHz, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<IqCapture> StreamAsync(IqTuning tuning, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
     {
         var queue = IqSources.Queue();
-        var center = IqSources.CenterFor(targetHz);
+        var center = tuning.CenterHz;
         var state = new StreamState(queue.Writer, center);
         var handle = GCHandle.Alloc(state);
         nint device = 0;
@@ -156,12 +178,23 @@ public sealed class HackRfIqSource(string? serial = null, string? folder = null)
                     HackRfSweepSource.Check(HackRfNative.SetVgaGain(device, (uint)(Math.Clamp(gains.VgaDb, 0, 62) / 2 * 2)), "Setting the VGA gain");
                     HackRfSweepSource.Check(HackRfNative.SetLnaGain(device, (uint)(Math.Clamp(gains.LnaDb, 0, 40) / 8 * 8)), "Setting the LNA gain");
                     HackRfSweepSource.Check(HackRfNative.SetAmpEnable(device, gains.Amp ? (byte)1 : (byte)0), "Setting the RF amplifier");
-                    HackRfSweepSource.Check(HackRfNative.SetFreq(device, (ulong)center), $"Tuning to {targetHz / 1e6:0.#####} MHz");
+                    HackRfSweepSource.Check(HackRfNative.SetFreq(device, (ulong)center), $"Tuning to {center / 1e6:0.#####} MHz");
                     HackRfSweepSource.Check(HackRfNative.StartRx(device, &OnStreamTransfer, GCHandle.ToIntPtr(handle)), "Starting to receive");
                 });
             }
             await foreach (var block in IqSources.Drain(queue.Reader, "The HackRF stopped sending. Was it unplugged?", TimeSpan.FromSeconds(2), ct).ConfigureAwait(false))
-                yield return block;
+            {
+                if (tuning.CenterHz is var wanted && wanted != center)
+                {
+                    // Retune while receiving; the transfers already under way are dropped.
+                    center = wanted;
+                    state.Skip = 2;
+                    state.CenterHz = center;
+                    HackRfSweepSource.Check(HackRfNative.SetFreq(device, (ulong)center), $"Tuning to {center / 1e6:0.#####} MHz");
+                    continue;
+                }
+                if (block.CenterHz == center) yield return block;
+            }
         }
         finally
         {
@@ -182,6 +215,11 @@ public sealed class HackRfIqSource(string? serial = null, string? folder = null)
         try
         {
             if (GCHandle.FromIntPtr(transfer->RxContext).Target is not StreamState state || state.Stopping) return -1;
+            if (state.Skip > 0)
+            {
+                state.Skip--;
+                return 0;
+            }
             var bytes = new ReadOnlySpan<byte>(transfer->Buffer, transfer->ValidLength);
             var n = bytes.Length / 2;
             var i = new float[n];
@@ -202,8 +240,10 @@ public sealed class HackRfIqSource(string? serial = null, string? folder = null)
 
     private sealed class StreamState(ChannelWriter<IqCapture> writer, long centerHz)
     {
+        private long _centerHz = centerHz;
         public ChannelWriter<IqCapture> Writer { get; } = writer;
-        public long CenterHz { get; } = centerHz;
+        public long CenterHz { get => Interlocked.Read(ref _centerHz); set => Interlocked.Exchange(ref _centerHz, value); }
+        public volatile int Skip;
         public volatile bool Stopping;
     }
 
@@ -240,6 +280,8 @@ public sealed class BladeRfIqSource(string? serial = null, string? folder = null
 
     public string Name => "bladeRF";
 
+    public double SampleRate => Rate;
+
     public Task<IqCapture> CaptureAsync(long targetHz, SweepSettings gains, CancellationToken ct) =>
         Task.Factory.StartNew(() =>
         {
@@ -255,10 +297,9 @@ public sealed class BladeRfIqSource(string? serial = null, string? folder = null
             return capture!;
         }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-    public async IAsyncEnumerable<IqCapture> StreamAsync(long targetHz, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<IqCapture> StreamAsync(IqTuning tuning, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
     {
         var queue = IqSources.Queue();
-        var center = IqSources.CenterFor(targetHz);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var receiver = Task.Factory.StartNew(() =>
         {
@@ -268,7 +309,8 @@ public sealed class BladeRfIqSource(string? serial = null, string? folder = null
                 BladeRfSweepSource.Guard(() =>
                 {
                     using var radio = NativeBladeRf.Open(serial);
-                    radio.Receive(center, Rate, gains.LnaDb, (i, q) => queue.Writer.TryWrite(new IqCapture(i, q, Rate, center)) | true, stop.Token);
+                    radio.Receive(tuning.CenterHz, Rate, gains.LnaDb, (i, q, center) => queue.Writer.TryWrite(new IqCapture(i, q, Rate, center)) | true, stop.Token,
+                        () => tuning.CenterHz);
                 });
                 queue.Writer.TryComplete();
             }
@@ -284,7 +326,7 @@ public sealed class BladeRfIqSource(string? serial = null, string? folder = null
         try
         {
             await foreach (var block in IqSources.Drain(queue.Reader, "The bladeRF stopped sending. Was it unplugged?", TimeSpan.FromSeconds(4), ct).ConfigureAwait(false))
-                yield return block;
+                if (block.CenterHz == tuning.CenterHz) yield return block;
         }
         finally
         {
@@ -300,6 +342,8 @@ public sealed class ToolIqSource(SweepTool tool, string? folder = null) : IIqSou
     public string Name => tool == SweepTool.HackrfSweep ? "HackRF (hackrf_transfer)" : "RTL-SDR (rtl_sdr)";
 
     private uint Rate => tool == SweepTool.HackrfSweep ? 2_000_000u : 1_024_000u;
+
+    public double SampleRate => Rate;
 
     public static string ExeName(SweepTool tool) => tool == SweepTool.HackrfSweep ? "hackrf_transfer.exe" : "rtl_sdr.exe";
 
@@ -319,78 +363,6 @@ public sealed class ToolIqSource(SweepTool tool, string? folder = null) : IIqSou
     private string FindExe() =>
         SdrSoftware.Folders(folder).Select(d => Path.Combine(d, ExeName(tool))).FirstOrDefault(File.Exists)
             ?? throw new FileNotFoundException($"{ExeName(tool)} was not found. It comes with the {(tool == SweepTool.HackrfSweep ? "HackRF tools" : "rtl-sdr tools")}; install them or set the folder that holds it.");
-
-    public async IAsyncEnumerable<IqCapture> StreamAsync(long targetHz, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
-    {
-        if (tool is not (SweepTool.HackrfSweep or SweepTool.RtlPower)) throw new IOException("Listening needs a HackRF, bladeRF or RTL-SDR.");
-        var exe = FindExe();
-        var rate = Rate;
-        var center = IqSources.CenterFor(targetHz);
-        var psi = new ProcessStartInfo(exe, Arguments(tool, center, rate, null, gains, "-"))
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var process = Process.Start(psi) ?? throw new IOException($"{ExeName(tool)} didn't start.");
-        var errors = new System.Text.StringBuilder();
-        process.ErrorDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) lock (errors) errors.AppendLine(line); };
-        process.BeginErrorReadLine();
-        var output = process.StandardOutput.BaseStream;
-        var buffer = new byte[65536];
-        var skip = (long)(rate / 10) * 2;
-        try
-        {
-            while (true)
-            {
-                var read = output.ReadAsync(buffer, ct).AsTask();
-                var first = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(3), ct)).ConfigureAwait(false);
-                ct.ThrowIfCancellationRequested();
-                if (first != read) throw new IOException($"{ExeName(tool)} stopped sending. Is the SDR plugged in and free?");
-                var got = await read.ConfigureAwait(false);
-                if (got == 0)
-                {
-                    string last;
-                    lock (errors) last = errors.ToString().Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "";
-                    throw new IOException($"{ExeName(tool)} stopped{(last.Length == 0 ? "" : $": {last}")}. Is the SDR plugged in and free?");
-                }
-                // Samples are byte pairs; an odd byte waits for the next read.
-                var usable = got;
-                var start = 0;
-                if (skip > 0)
-                {
-                    var drop = (int)Math.Min(skip, usable);
-                    skip -= drop;
-                    start = drop;
-                }
-                var pairs = (usable - start) / 2;
-                if (pairs == 0) continue;
-                var i = new float[pairs];
-                var q = new float[pairs];
-                for (var k = 0; k < pairs; k++)
-                {
-                    var a = buffer[start + 2 * k];
-                    var b = buffer[start + 2 * k + 1];
-                    if (tool == SweepTool.HackrfSweep)
-                    {
-                        i[k] = (sbyte)a / 128f;
-                        q[k] = (sbyte)b / 128f;
-                    }
-                    else
-                    {
-                        i[k] = (a - 127.5f) / 127.5f;
-                        q[k] = (b - 127.5f) / 127.5f;
-                    }
-                }
-                yield return new IqCapture(i, q, rate, center);
-            }
-        }
-        finally
-        {
-            try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
-        }
-    }
 
     public async Task<IqCapture> CaptureAsync(long targetHz, SweepSettings gains, CancellationToken ct)
     {
@@ -456,6 +428,87 @@ public sealed class ToolIqSource(SweepTool tool, string? folder = null) : IIqSou
             try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>The tools can't retune while running, so a new frequency restarts the program.</summary>
+    public async IAsyncEnumerable<IqCapture> StreamAsync(IqTuning tuning, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (tool is not (SweepTool.HackrfSweep or SweepTool.RtlPower)) throw new IOException("Listening needs a HackRF, bladeRF or RTL-SDR.");
+        var exe = FindExe();
+        var rate = Rate;
+        var buffer = new byte[65536];
+        while (true)
+        {
+            var center = tuning.CenterHz;
+            var psi = new ProcessStartInfo(exe, Arguments(tool, center, rate, null, gains, "-"))
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var process = Process.Start(psi) ?? throw new IOException($"{ExeName(tool)} didn't start.");
+            var errors = new System.Text.StringBuilder();
+            process.ErrorDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) lock (errors) errors.AppendLine(line); };
+            process.BeginErrorReadLine();
+            var output = process.StandardOutput.BaseStream;
+            var skip = (long)(rate / 10) * 2;
+            int? carry = null;
+            try
+            {
+                while (tuning.CenterHz == center)
+                {
+                    var read = output.ReadAsync(buffer, ct).AsTask();
+                    var first = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(3), ct)).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (first != read) throw new IOException($"{ExeName(tool)} stopped sending. Is the SDR plugged in and free?");
+                    var got = await read.ConfigureAwait(false);
+                    if (got == 0)
+                    {
+                        string last;
+                        lock (errors) last = errors.ToString().Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "";
+                        throw new IOException($"{ExeName(tool)} stopped{(last.Length == 0 ? "" : $": {last}")}. Is the SDR plugged in and free?");
+                    }
+                    var start = 0;
+                    if (skip > 0)
+                    {
+                        var drop = (int)Math.Min(skip, got);
+                        skip -= drop;
+                        start = drop;
+                    }
+                    if (start >= got) continue;
+                    // Samples are byte pairs, and a read can end halfway through one: the odd byte waits for the next.
+                    var bytes = new List<byte>(got - start + 1);
+                    if (carry is { } c) bytes.Add((byte)c);
+                    for (var k = start; k < got; k++) bytes.Add(buffer[k]);
+                    carry = bytes.Count % 2 == 1 ? bytes[^1] : null;
+                    var pairs = bytes.Count / 2;
+                    if (pairs == 0) continue;
+                    var i = new float[pairs];
+                    var q = new float[pairs];
+                    for (var k = 0; k < pairs; k++)
+                    {
+                        var a = bytes[2 * k];
+                        var b = bytes[2 * k + 1];
+                        if (tool == SweepTool.HackrfSweep)
+                        {
+                            i[k] = (sbyte)a / 128f;
+                            q[k] = (sbyte)b / 128f;
+                        }
+                        else
+                        {
+                            i[k] = (a - 127.5f) / 127.5f;
+                            q[k] = (b - 127.5f) / 127.5f;
+                        }
+                    }
+                    yield return new IqCapture(i, q, rate, center);
+                }
+            }
+            finally
+            {
+                try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            }
+        }
+    }
 }
 
 /// <summary>
@@ -480,23 +533,26 @@ public sealed class SimulatedIqSource(SimulatedScanner scanner, SweepSettings? s
         return Task.Run(() => SyntheticIq.Make(signal, targetHz, Rate, IqSources.Seconds, IqSources.CenterFor(targetHz), seed), ct);
     }
 
+    public double SampleRate => Rate;
+
     /// <summary>
-    /// Made-up IQ in real time: a second at a time (what is on the frequency is looked up again each second),
-    /// handed out in 50 ms blocks at the pace a radio would send them.
+    /// Made-up IQ in real time: a quarter second at a time, with every simulated signal within the tuned stretch
+    /// (looked up again each time, so calls come and go), handed out in 50 ms blocks at the pace a radio would send them.
     /// </summary>
-    public async IAsyncEnumerable<IqCapture> StreamAsync(long targetHz, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<IqCapture> StreamAsync(IqTuning tuning, SweepSettings gains, [EnumeratorCancellation] CancellationToken ct)
     {
-        const double Chunk = 1.0;
-        const int Blocks = 20;
+        const double Chunk = 0.25;
+        const int Blocks = 5;
         var clock = Stopwatch.StartNew();
         var sent = 0.0;
-        var next = Task.Run(() => SyntheticIq.Make(SignalAt(targetHz), targetHz, Rate, Chunk, IqSources.CenterFor(targetHz), Interlocked.Increment(ref _seed)), ct);
         while (true)
         {
-            var chunk = await next.ConfigureAwait(false);
-            next = Task.Run(() => SyntheticIq.Make(SignalAt(targetHz), targetHz, Rate, Chunk, IqSources.CenterFor(targetHz), Interlocked.Increment(ref _seed)), ct);
+            var center = tuning.CenterHz;
+            var signals = SignalsNear(center, 0.45 * Rate);
+            var seed = Interlocked.Increment(ref _seed);
+            var chunk = await Task.Run(() => SyntheticIq.MakeMany(signals, center, Rate, Chunk, seed), ct).ConfigureAwait(false);
             var per = chunk.Length / Blocks;
-            for (var b = 0; b < Blocks; b++)
+            for (var b = 0; b < Blocks && tuning.CenterHz == center; b++)
             {
                 var wait = TimeSpan.FromSeconds(sent) - clock.Elapsed;
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, ct).ConfigureAwait(false);
@@ -505,6 +561,21 @@ public sealed class SimulatedIqSource(SimulatedScanner scanner, SweepSettings? s
                 sent += per / Rate;
             }
         }
+    }
+
+    /// <summary>The simulated signals within <paramref name="halfSpanHz"/> of <paramref name="centerHz"/>, now.</summary>
+    public IReadOnlyList<(long Hz, SyntheticSignal Signal)> SignalsNear(long centerHz, double halfSpanHz)
+    {
+        var places = new List<long>();
+        places.AddRange(scanner.Lists.Where(l => l.Monitor).SelectMany(l => l.Systems).Where(x => x.IsTrunked).Select(x => x.SiteFrequencyHz));
+        if (SimulatedSpectrumSource.ActiveSignal(scanner.OnAir()) is { } active) places.Add(active.Hz);
+        places.AddRange(SimulatedSpectrumSource.BroadcastHz);
+        if (sweep is not null) places.Add(SimulatedSpectrumSource.BirdieHz(sweep));
+        return places.Distinct()
+            .Where(hz => Math.Abs(hz - centerHz) <= halfSpanHz)
+            .Select(hz => (hz, SignalAt(hz)))
+            .Where(x => x.Item2.Kind != SyntheticKind.Noise)
+            .ToList();
     }
 
     /// <summary>What the simulator has on <paramref name="hz"/> now.</summary>

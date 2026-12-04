@@ -150,6 +150,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _sdrSquelch = (float)_sdrSquelchDb;
         _sdrGain = (float)(_sdrVolume / 100);
         _sdrRecording = _sdrRecord;
+        _toolsTab = Math.Clamp(_s.ToolsTab, 0, 2);
         _alertNew = _s.AlertNew;
         _alertGone = _s.AlertGone;
         _alertSound = _s.AlertSound;
