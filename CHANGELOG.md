@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.21.0 (2026-12-03)
 
 ### Signal finder: a found trunked system to the scanner
 - Two new buttons beside **Show** work on the possible trunked system chosen there, or on the selected signal's system.
