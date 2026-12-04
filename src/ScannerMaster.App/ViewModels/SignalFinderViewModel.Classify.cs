@@ -16,7 +16,7 @@ namespace ScannerMaster.App.ViewModels;
 /// </summary>
 public sealed partial class SignalFinderViewModel
 {
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(StopClassifyingCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(StopClassifyingCommand), nameof(ListenSdrCommand))]
     private bool _isClassifying;
 
     /// <summary>Some signal has been classified, so the Classified column shows.</summary>
@@ -33,7 +33,7 @@ public sealed partial class SignalFinderViewModel
         public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private bool CanClassify() => !IsClassifying;
+    private bool CanClassify() => !IsClassifying && !IsSdrListening;
 
     /// <summary>
     /// Classifies the selected signals (or, with none selected, every signal shown), one after another, with the

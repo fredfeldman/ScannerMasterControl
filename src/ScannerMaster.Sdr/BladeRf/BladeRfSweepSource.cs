@@ -233,6 +233,28 @@ internal sealed unsafe class NativeBladeRf : ISteppingRadio, IDisposable
     /// </summary>
     public (float[] I, float[] Q) Capture(long centerHz, uint rate, int count, int gainDb, CancellationToken ct)
     {
+        var i = new float[count];
+        var q = new float[count];
+        var done = -(int)(rate / 10);
+        Receive(centerHz, rate, gainDb, (bi, bq) =>
+        {
+            for (var k = 0; k < bi.Length && done < count; k++, done++)
+            {
+                if (done < 0) continue;
+                i[done] = bi[k];
+                q[done] = bq[k];
+            }
+            return done < count;
+        }, ct);
+        return (i, q);
+    }
+
+    /// <summary>
+    /// Receives continuously at <paramref name="rate"/> tuned to <paramref name="centerHz"/>, handing each block of
+    /// 8192 samples to <paramref name="onBlock"/> until it returns false or <paramref name="ct"/> is cancelled.
+    /// </summary>
+    public void Receive(long centerHz, uint rate, int gainDb, Func<float[], float[], bool> onBlock, CancellationToken ct)
+    {
         if (BladeRfNative.GetFrequencyRange(_device, BladeRfNative.Rx0, out var range) == 0 && range is not null)
         {
             var scale = range->Scale > 0 ? range->Scale : 1;
@@ -247,25 +269,23 @@ internal sealed unsafe class NativeBladeRf : ISteppingRadio, IDisposable
         Check(BladeRfNative.SyncConfig(_device, BladeRfNative.LayoutRxX1, BladeRfNative.FormatSc16Q11, 16, 8192, 8, 3_500), "Setting up receiving");
         Check(BladeRfNative.EnableModule(_device, BladeRfNative.Rx0, true), "Starting the receiver");
         const int Block = 8192;
-        var skip = (int)(rate / 10);
-        var i = new float[count];
-        var q = new float[count];
         var buffer = new short[2 * Block];
-        for (var done = -skip; done < count;)
+        while (true)
         {
             ct.ThrowIfCancellationRequested();
             int result;
             fixed (short* p = buffer) result = BladeRfNative.SyncRx(_device, p, Block, null, ReadTimeoutMs);
             if (result == BladeRfNative.ErrTimeout) throw new IOException("No data from the bladeRF for 2 seconds. Was it unplugged?");
             if (result != 0) throw new IOException($"The bladeRF stopped sending ({BladeRfNative.ErrorText(result)}). Was it unplugged?");
-            for (var k = 0; k < Block && done < count; k++, done++)
+            var i = new float[Block];
+            var q = new float[Block];
+            for (var k = 0; k < Block; k++)
             {
-                if (done < 0) continue;
-                i[done] = buffer[2 * k] / 2048f;
-                q[done] = buffer[2 * k + 1] / 2048f;
+                i[k] = buffer[2 * k] / 2048f;
+                q[k] = buffer[2 * k + 1] / 2048f;
             }
+            if (!onBlock(i, q)) return;
         }
-        return (i, q);
     }
 
     public void Dispose()

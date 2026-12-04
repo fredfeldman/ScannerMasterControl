@@ -198,6 +198,26 @@
                               ToolTip="Hide the signals that are the same in both sweeps" />
                 </WrapPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <TextBlock Text="Listen with SDR" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <Button Content="Listen" Command="{Binding ListenSdrCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
+                            AutomationProperties.Name="Listen with SDR"
+                            ToolTip="Play the selected signal through the PC's speakers with the SDR chosen as the source: no scanner needed. Pressing it on another signal moves to that one. A running sweep pauses meanwhile and carries on when you stop. The SDR can't decode digital voice (P25, DMR, NXDN)." />
+                    <Button Content="Stop" Command="{Binding StopSdrListeningCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop listening with SDR" />
+                    <ComboBox Width="80" ItemsSource="{Binding SdrModes}" SelectedItem="{Binding SdrMode}" Margin="10,0,0,0" AutomationProperties.Name="SDR listen mode"
+                              ToolTip="Auto: AM for aircraft and CB, wide FM for broadcast, FM otherwise (or what Classify heard)" />
+                    <TextBlock Text="Squelch" VerticalAlignment="Center" Margin="12,0,6,0" />
+                    <Slider Width="100" Minimum="0" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SdrSquelchDb}" VerticalAlignment="Center"
+                            AutomationProperties.Name="SDR squelch" ToolTip="How far the signal must be over the noise to be heard, in dB (0 leaves it open)" />
+                    <TextBlock Text="{Binding SdrSquelchDb, StringFormat={}{0:0} dB}" VerticalAlignment="Center" Width="38" Margin="4,0,0,0" />
+                    <TextBlock Text="Volume" VerticalAlignment="Center" Margin="8,0,6,0" />
+                    <Slider Width="90" Minimum="0" Maximum="100" Value="{Binding SdrVolume}" VerticalAlignment="Center" AutomationProperties.Name="SDR volume" />
+                    <CheckBox Content="Record" IsChecked="{Binding SdrRecord}" VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.Name="Record SDR audio"
+                              ToolTip="Save each transmission heard as a WAV file, in the SDR folder inside the scanner tab's recordings folder. The newest becomes the signal's clip (Play clip)." />
+                    <ProgressBar Width="80" Height="10" Minimum="0" Maximum="40" Value="{Binding SdrSnrDb, Mode=OneWay}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                 AutomationProperties.Name="SDR signal" Visibility="{Binding IsSdrListening, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding SdrMeter}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                </WrapPanel>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                     <TextBlock Text="Identify with" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox Width="170" ItemsSource="{Binding Scanners}" SelectedItem="{Binding ListenScanner}" AutomationProperties.Name="Scanner to listen with"
                               ToolTip="A connected scanner. It is tuned to the selected signal and reports the tone, DCS code or NAC it hears">

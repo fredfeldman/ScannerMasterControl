@@ -112,6 +112,12 @@ public sealed class SignalFinderSettings
 
     /// <summary>Band names to alert on, comma separated; empty for all.</summary>
     public string AlertBands { get; set; } = "";
+
+    /// <summary>Listen with the SDR: mode ("Auto", "FM", "AM", "Wide FM"), squelch in dB, volume 0-100, and recording.</summary>
+    public string SdrListenMode { get; set; } = "Auto";
+    public double SdrSquelchDb { get; set; } = 6;
+    public double SdrVolume { get; set; } = 70;
+    public bool SdrRecord { get; set; }
 }
 
 /// <summary>

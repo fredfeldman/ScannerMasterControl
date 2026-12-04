@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: listen with the SDR
+- A new **Listen with SDR** row plays the selected signal through the PC's speakers with the sweep's own SDR, without a scanner. Press **Listen** on another signal to move to it, and **Stop** when done.
+- **Auto** picks AM for aircraft and CB, wide FM for broadcast stations, and FM otherwise, or follows what **Classify** heard. You can also choose **FM**, **AM** or **Wide FM** yourself.
+- FM leaves out CTCSS tones and DCS, so only the voice is heard.
+- The **squelch** mutes the sound until the signal is that many dB over the noise (0 leaves it open). The noise is measured beside the signal, so the squelch works the same with any SDR and gain. A bar and a line show the signal's level and whether the squelch is open.
+- **Record** saves each transmission as a WAV file in an SDR folder inside the recordings folder. A transmission ends after 2 seconds of quiet, and clicks under half a second aren't kept. The newest file becomes the signal's clip, so **Play clip** plays it.
+- It works with a HackRF or bladeRF (through their libraries), hackrf_transfer or rtl_sdr, and the simulation.
+- A running sweep pauses while you listen and carries on when you stop. Classify and Start wait until listening stops; a scheduled Repeat run stops listening and starts.
+- Digital signals (P25, DMR, NXDN) only sound like data noise: the SDR can't decode digital voice.
+- Tested with made-up signals and the simulation; not yet tried with a real SDR [verify].
+
 ## 1.23.0 (2026-12-04)
 
 ### Signal finder: classify signals with the SDR

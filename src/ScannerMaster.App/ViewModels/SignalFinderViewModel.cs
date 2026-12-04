@@ -143,6 +143,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _everyMinutes = _s.RepeatEveryMinutes;
         _repeatFrom = _s.RepeatFrom;
         _repeatTo = _s.RepeatTo;
+        _sdrMode = SdrModeNames.Contains(_s.SdrListenMode) ? _s.SdrListenMode : "Auto";
+        _sdrSquelchDb = Math.Clamp(_s.SdrSquelchDb, 0, 30);
+        _sdrVolume = Math.Clamp(_s.SdrVolume, 0, 100);
+        _sdrRecord = _s.SdrRecord;
+        _sdrSquelch = (float)_sdrSquelchDb;
+        _sdrGain = (float)(_sdrVolume / 100);
+        _sdrRecording = _sdrRecord;
         _alertNew = _s.AlertNew;
         _alertGone = _s.AlertGone;
         _alertSound = _s.AlertSound;
@@ -654,11 +661,17 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     // ------------------------------------------------------------------ start / stop
 
-    private bool CanStart() => !IsRunning && !IsRepeating;
+    private bool CanStart() => !IsRunning && !IsRepeating && !IsSdrListening;
 
     [RelayCommand(CanExecute = nameof(CanStart))]
     private void Start()
     {
+        if (IsSdrListening)
+        {
+            // A repeat run is due: the sweep needs the SDR, so listening stops first.
+            _ = StopListeningThenStartAsync();
+            return;
+        }
         if (!TryBuildSweep(out var sweep, out var error))
         {
             Status = error;
@@ -754,6 +767,12 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                 }
             });
         }, CancellationToken.None);
+    }
+
+    private async Task StopListeningThenStartAsync()
+    {
+        await EndSdrListeningAsync();
+        Start();
     }
 
     private bool CanStop() => IsRunning || IsRepeating;
@@ -1958,6 +1977,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _store?.Dispose();
         foreach (var s in _watched) s.CallLogged -= OnCallLogged;
         _listenCts?.Cancel();
+        _sdrCts?.Cancel();
         _refresh.Stop();
         _scheduleTimer.Stop();
         _notifier.Dispose();
