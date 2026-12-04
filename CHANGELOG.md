@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.24.0 (2026-12-04)
 
 ### Signal finder: listen with the SDR
 - A new **Listen with SDR** row plays the selected signal through the PC's speakers with the sweep's own SDR, without a scanner. Press **Listen** on another signal to move to it, and **Stop** when done.
