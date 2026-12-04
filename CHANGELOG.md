@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.18.0 (2026-12-03)
 
 ### Signal finder: repeat sweeps on a schedule
 - A new **Repeat** row: **sweep for [15] min, starting every [60] min**, optionally only **between** two times of day (such as 22:00 and 06:00, across midnight). Press **Repeat** and the range is swept on that schedule until you press **Stop**. The program has to stay open.
