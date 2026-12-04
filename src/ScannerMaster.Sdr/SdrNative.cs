@@ -14,7 +14,8 @@ public static class SdrNative
 {
     private static readonly Dictionary<string, string[]> Files = new()
     {
-        ["hackrf"] = ["hackrf.dll", "libhackrf.dll", "libhackrf.so.0", "libhackrf.dylib"],
+        // hackrf-0.dll is libhackrf's name in conda-forge builds (radioconda and similar installs).
+        ["hackrf"] = ["hackrf.dll", "libhackrf.dll", "hackrf-0.dll", "libhackrf.so.0", "libhackrf.dylib"],
         ["bladeRF"] = ["bladeRF.dll", "libbladeRF.dll", "libbladeRF.so.2", "libbladeRF.dylib"],
     };
 

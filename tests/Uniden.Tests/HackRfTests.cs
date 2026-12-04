@@ -192,6 +192,24 @@ public class HackRfTests
     }
 
     [Fact]
+    public void The_tools_folder_can_be_the_top_of_a_conda_install()
+    {
+        var top = Directory.CreateTempSubdirectory("smc-conda-");
+        try
+        {
+            var bin = Directory.CreateDirectory(Path.Combine(top.FullName, "Library", "bin"));
+            var folders = SdrSoftware.Folders(top.FullName).ToList();
+            Assert.Equal(top.FullName, folders[0]);
+            Assert.Equal(bin.FullName, folders[1]);
+            Assert.DoesNotContain(Path.Combine(top.FullName, "bin"), folders);   // only folders that exist
+        }
+        finally
+        {
+            top.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Device_names_use_the_short_serial()
     {
         var d = new HackRfDeviceInfo("0000000000000000457863c82b4f1a3f", "HackRF One");

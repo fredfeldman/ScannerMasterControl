@@ -26,11 +26,18 @@ public interface ISpectrumSource
 /// <summary>Where SDR software (sweep programs, device DLLs) is usually installed on Windows.</summary>
 public static class SdrSoftware
 {
-    /// <summary>The user's folder (if set), then PATH, then the usual install folders; only ones that exist.</summary>
+    /// <summary>
+    /// The user's folder (if set, with its Library\bin and bin, so the top of a radioconda-style install will do),
+    /// then PATH, then the usual install folders; only ones that exist.
+    /// </summary>
     public static IEnumerable<string> Folders(string? userFolder)
     {
         var places = new List<string>();
-        if (!string.IsNullOrWhiteSpace(userFolder)) places.Add(userFolder);
+        if (!string.IsNullOrWhiteSpace(userFolder))
+        {
+            var top = userFolder.Trim().Trim('"');
+            places.AddRange([top, Path.Combine(top, "Library", "bin"), Path.Combine(top, "bin")]);
+        }
         places.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
         var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
