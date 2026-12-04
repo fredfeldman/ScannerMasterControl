@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.23.0 (2026-12-04)
 
 ### Signal finder: classify signals with the SDR
 - A new **Classify** button beside **Report…** records 1.5 seconds of the selected signals (or, with none selected, every signal shown) with the sweep's own SDR and works out what each one is, without a scanner. The answer goes in a new **SDR heard** column:
