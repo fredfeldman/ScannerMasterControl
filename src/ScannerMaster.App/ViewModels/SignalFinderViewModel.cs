@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 using ScannerMaster.Core;
+using ScannerMaster.Core.RadioReference;
 using ScannerMaster.Sdr;
 using ScannerMaster.Sdr.BladeRf;
 using ScannerMaster.Sdr.HackRf;
@@ -87,6 +88,9 @@ public sealed partial class CandidateRow : ObservableObject
     /// <summary>The possible trunked system it belongs to ("System 1 control", "System 1"), or "".</summary>
     [ObservableProperty] private string _system = "";
 
+    /// <summary>What RadioReference lists on it ("Sheriff Dispatch · Law Enforcement / Sheriff · FMN"), "Not listed", or "" before a lookup.</summary>
+    [ObservableProperty] private string _reference = "";
+
     /// <summary>A signal of the earlier sweep that this one doesn't have (shown greyed while comparing).</summary>
     public bool IsGhost { get; init; }
 
@@ -149,6 +153,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         if (problems.Length > 0) _status = problems;
         _preset = MatchingPreset();
         RefreshSavedSweeps();
+        UpdateRadioReferenceStatus();
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshCandidates(), Dispatcher.CurrentDispatcher);
         _scheduleTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => ScheduleTick(), Dispatcher.CurrentDispatcher);
         _scheduleTimer.Stop();
@@ -429,12 +434,14 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         var byHz = new Dictionary<long, string>();
         foreach (var sys in _systems)
         {
-            foreach (var hz in sys.VoiceHz) byHz[hz] = sys.Name;
-            foreach (var hz in sys.ControlHz) byHz[hz] = $"{sys.Name} control";
+            // Matched in RadioReference: "System 1 = County P25".
+            var label = MatchOf(sys) is { } m ? $"{sys.Name} = {m.System.Name}" : sys.Name;
+            foreach (var hz in sys.VoiceHz) byHz[hz] = label;
+            foreach (var hz in sys.ControlHz) byHz[hz] = $"{label} control";
         }
         foreach (var r in _all) r.System = byHz.GetValueOrDefault(r.ChannelHz, "");
         SystemsSummary = _systems.Count == 0 ? ""
-            : $"Possible trunked system{(_systems.Count == 1 ? "" : "s")}: {string.Join(" · ", _systems.Select(x => x.Describe()))}";
+            : $"Possible trunked system{(_systems.Count == 1 ? "" : "s")}: {string.Join(" · ", _systems.Select(x => x.Describe() + (MatchOf(x) is { } m ? $" = {m.System.Name} ({m.TypeName}), {m.SiteName}" : "")))}";
 
         // Offer each system under Show; rebuild only when they change, so an open list isn't disturbed every second.
         var names = _systems.Select(x => x.ToString()).ToList();
@@ -479,7 +486,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             Status = "Choose a system under Show, or select one of its signals, first.";
             return;
         }
-        var department = $"{sys.Name} ({sys.Band})";
+        var department = MatchOf(sys) is { } match ? Clip(match.System.Name, 32) : $"{sys.Name} ({sys.Band})";
         var entries = SystemRows(sys).Select(r =>
         {
             var control = sys.ControlHz.Contains(r.ChannelHz);
@@ -506,9 +513,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                  $"{sys.VoiceHz.Count} other channel{(sys.VoiceHz.Count == 1 ? "" : "s")}, as conventional channels. To follow the system itself, use Write system to card.";
     }
 
-    /// <summary>Writes a possible trunked system to a scanner's SD card as a new favorites list (one site, ID Search on).</summary>
+    /// <summary>
+    /// Writes a possible trunked system to a scanner's SD card as a new favorites list (one site, ID Search on). When it
+    /// matches a RadioReference system (looked up now if the account is set up), the real name, type, all the site's
+    /// frequencies and, if wanted, the talkgroups are written.
+    /// </summary>
     [RelayCommand]
-    private void WriteSystemToCard()
+    private async Task WriteSystemToCard()
     {
         if (ChosenSystem() is not { } sys)
         {
@@ -522,29 +533,71 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             return;
         }
         var rows = SystemRows(sys);
+        var match = MatchOf(sys);
+        var lookupNote = "";
+        if (match is null && RadioReferenceReady && !IsLookingUp)
+        {
+            Status = $"Looking {sys.Name} up in RadioReference...";
+            (match, lookupNote) = await MatchOneSystemAsync(sys);
+        }
+
         var heardDigital = rows.Any(r => r.Digital || r.Heard.Contains("P25", StringComparison.OrdinalIgnoreCase) || r.Tone.StartsWith("NAC", StringComparison.Ordinal));
-        var frequencies = rows.Select(r => r.ChannelHz).ToList();
+        var frequencies = match?.SiteHz.ToList() ?? rows.Select(r => r.ChannelHz).ToList();
         var mhz = TrunkedSystem.Mhz(sys.ControlHz[0]);
-        var dialog = new Views.WriteSystemDialog(cards, heardDigital ? "P25Standard" : sys.ControlHz[0] >= 806_000_000 ? "Motorola" : "P25Standard",
-            $"Found {mhz}", $"{sys.Band} {mhz}",
-            $"{sys.Name}: control channel {string.Join(", ", sys.ControlHz.Select(TrunkedSystem.Mhz))} MHz and {sys.VoiceHz.Count} other " +
-            $"channel{(sys.VoiceHz.Count == 1 ? "" : "s")} become one site's frequencies in a new favorites list.");
+        var guessedType = heardDigital ? "P25Standard" : sys.ControlHz[0] >= 806_000_000 ? "Motorola" : "P25Standard";
+        var typesOnCards = cards.SelectMany(TypesOn).ToList();
+        var writeTalkgroups = match is not null && _app.RadioReference.WriteTalkgroups;
+        var dialog = match is { } m
+            ? new Views.WriteSystemDialog(cards, RadioReferenceLookup.CardType(m.TypeName, ScannerCard.CommonTrunkTypes.Concat(typesOnCards)),
+                Clip(m.System.Name, 32), Clip(m.System.Name, 32),
+                $"{sys.Name} is {m.System.Name} ({m.TypeName}) in RadioReference: {m.SiteName}. {m.Matched} of the {m.Found} frequencies found are the site's. " +
+                $"All {m.SiteHz.Count} of its frequencies{(writeTalkgroups ? " and the system's talkgroups" : "")} go into a new favorites list.")
+            : new Views.WriteSystemDialog(cards, guessedType, $"Found {mhz}", $"{sys.Band} {mhz}",
+                $"{sys.Name}: control channel {string.Join(", ", sys.ControlHz.Select(TrunkedSystem.Mhz))} MHz and {sys.VoiceHz.Count} other " +
+                $"channel{(sys.VoiceHz.Count == 1 ? "" : "s")} become one site's frequencies in a new favorites list." + lookupNote);
+        Status = lookupNote.Length > 0 ? lookupNote.Trim() : Status;
         if (dialog.ShowDialog() != true || dialog.Card is not { } card) return;
+
+        IReadOnlyList<TrunkTalkgroup>? talkgroups = null;
+        var talkgroupNote = "";
+        if (writeTalkgroups && match is not null)
+        {
+            Status = $"Getting the talkgroups of {match.System.Name} from RadioReference...";
+            (talkgroups, talkgroupNote) = await TalkgroupsForCardAsync(match.System.Sid);
+        }
         try
         {
-            var (file, backup) = card.WriteTrunkedSystem(dialog.ListName, dialog.SystemName, dialog.SystemType, "Found by Signal finder", frequencies);
+            var siteName = match?.SiteName ?? "Found by Signal finder";
+            var (file, backup, written) = card.WriteTrunkedSystem(dialog.ListName, dialog.SystemName, dialog.SystemType, siteName, frequencies, talkgroups);
             var bandPlanNote = dialog.SystemType == "Motorola" && sys.ControlHz[0] < 806_000_000
                 ? " A Motorola system below 800 MHz also needs its band plan, which isn't written: add it on the scanner or in Sentinel."
                 : "";
-            Status = $"Wrote {sys.Name} ({frequencies.Count} frequencies, {dialog.SystemType}) to {card.Root} as {file}. Backup: {backup}. " +
-                     "Switch the scanner out of Mass Storage mode; it loads the new list on restart." + bandPlanNote;
-            AppLog.Info($"Signal finder: wrote {sys.Name} ({dialog.SystemType}, {string.Join(",", frequencies)}) to card {card.Root} as {file}; backup {backup}");
+            if (talkgroups is { Count: > 0 } && written == 0)
+                talkgroupNote = " The talkgroups weren't written: the card has no talkgroup to copy the layout from.";
+            Status = $"Wrote {dialog.SystemName} ({frequencies.Count} frequencies{(written > 0 ? $", {written} talkgroups" : "")}, {dialog.SystemType}) to {card.Root} as {file}. " +
+                     $"Backup: {backup}. Switch the scanner out of Mass Storage mode; it loads the new list on restart." + bandPlanNote + talkgroupNote;
+            AppLog.Info($"Signal finder: wrote {dialog.SystemName} ({dialog.SystemType}, {string.Join(",", frequencies)}, {written} talkgroups" +
+                        $"{(match is not null ? $", RadioReference sid {match.System.Sid} site {match.Site.SiteId}" : "")}) to card {card.Root} as {file}; backup {backup}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             Status = $"Not written: {ex.Message}";
         }
+
+        static IReadOnlyList<string> TypesOn(ScannerCard c)
+        {
+            try
+            {
+                return c.TrunkTypesOnCard();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return [];
+            }
+        }
     }
+
+    private static string Clip(string s, int max) => s.Length <= max ? s : s[..max].TrimEnd();
 
     private bool Wanted(CandidateRow r) => Show switch
     {
@@ -1368,6 +1421,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     {
         UpdateComparison();
         UpdateSystems();
+        HasLookups = _all.Any(r => r.Reference.Length > 0);
         var rows = Comparing is null ? _all : _all.Concat(_ghosts).OrderBy(r => r.ChannelHz).ToList();
         var wanted = rows.Where(r => (!NewOnly || r.Info.Status == CandidateStatus.New)
                                   && (!HideIgnored || r.Info.Status != CandidateStatus.Ignored)
@@ -1474,6 +1528,63 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     }
 
     [RelayCommand]
+    private void ExportReport()
+    {
+        if (_all.Count == 0 || CurrentRange is not { } range)
+        {
+            Status = "Nothing to report yet: run a sweep or open a saved one.";
+            return;
+        }
+        var saved = Reviewing ?? SavedSweeps.FirstOrDefault(x => x.Id == _sweepId);
+        var started = saved?.Started ?? ActivityFrom;
+        var dlg = new SaveFileDialog
+        {
+            Title = "Save sweep report",
+            Filter = "Web page (*.html)|*.html",
+            FileName = $"sweep {started:yyyy-MM-dd HH-mm} {range.StartHz / 1e6:0.###}-{range.StopHz / 1e6:0.###} MHz.html",
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        ReportSpectrum? spectrum = null;
+        if (Finder is { } f)
+            lock (f.SyncRoot)
+                spectrum = new ReportSpectrum(f.Grid.StartHz, f.Grid.BinHz, [.. f.Grid.Average], [.. f.Grid.MaxHold]);
+        var rows = _all.Concat(Comparing is null ? [] : _ghosts)
+            .Where(r => !HideIgnored || r.Info.Status != CandidateStatus.Ignored)
+            .Select(r => new ReportSignal(r.Info, r.Name, r.Tone, r.Heard, r.System, r.Change, r.IsGhost, r.Reference))
+            .ToList();
+        var data = new SweepReportData(
+            $"Sweep of {range.StartHz / 1e6:0.###}-{range.StopHz / 1e6:0.###} MHz, {started:yyyy-MM-dd HH:mm}",
+            started, saved?.Ended, saved?.Source ?? Source.Name, range.StartHz, range.StopHz, range.BinHz,
+            saved?.BandPlan ?? BandPlan.Name, ActivityFrom, ActivityTo, rows)
+        {
+            Spectrum = spectrum,
+            Systems = _systems,
+            ComparisonSummary = IsComparing ? ComparisonSummary : "",
+            RunLog = [.. RepeatRuns],
+            Program = $"Scanner Master Control {typeof(SignalFinderViewModel).Assembly.GetName().Version?.ToString(3)}",
+        };
+        try
+        {
+            File.WriteAllText(dlg.FileName, SweepReport.ToHtml(data), new System.Text.UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Report not saved: {ex.Message}";
+            return;
+        }
+        Status = $"Saved the report to {dlg.FileName}" + (HideIgnored ? " (ignored signals left out, as in the grid)." : ".");
+        try
+        {
+            Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            AppLog.Warn($"Signal finder: can't open the report: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
     private void ExportCsv()
     {
         if (_all.Count == 0)
@@ -1486,7 +1597,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         try
         {
             using var w = new StreamWriter(dlg.FileName);
-            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,Times on,First seen,Last seen,Band,Service,Modulation,Name,Hint,System,Status,Tone,Scanner heard");
+            w.WriteLine("Frequency MHz,Measured MHz,Bandwidth kHz,Peak dB,SNR dB,Hits,Duty %,On time s,Times on,First seen,Last seen,Band,Service,Modulation,Name,Hint,System,Status,Tone,Scanner heard,RadioReference");
             foreach (var r in _all)
             {
                 var c = r.Info;
@@ -1498,7 +1609,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                     (c.Duty * 100).ToString("0", CultureInfo.InvariantCulture), c.OnTime.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
                     c.Periods.Count.ToString(CultureInfo.InvariantCulture),
                     c.FirstSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), c.LastSeen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, r.System, c.Status.ToString(), r.Tone, r.Heard,
+                    c.Band, c.Service, c.Modulation, r.Name, c.Hint, r.System, c.Status.ToString(), r.Tone, r.Heard, r.Reference,
                 ];
                 w.WriteLine(string.Join(",", cells.Select(Csv)));
             }

@@ -170,6 +170,8 @@
                         <Button Content="Unignore" Command="{Binding UnignoreCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="6,0,0,0" />
                         <Button Content="Clear" Command="{Binding ClearCommand}" Margin="6,0,0,0" ToolTip="Forget the found signals and start counting again (or close the saved sweep shown)" />
                         <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="6,0,0,0" />
+                        <Button Content="Report…" Command="{Binding ExportReportCommand}" Margin="6,0,0,0" AutomationProperties.Name="Save report"
+                                ToolTip="Save the sweep as a web page to keep, print or share: the spectrum (or, for a saved sweep, a map of the signals), activity by hour, systems, the comparison and repeat runs, and the signals with when each was on. It opens in your browser." />
                     </WrapPanel>
                 </DockPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
@@ -214,6 +216,23 @@
                     <Button Content="Stop" Command="{Binding StopListeningCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop listening" />
                     <Button Content="Play clip" Command="{Binding PlayClipCommand}" CommandParameter="{Binding SelectedCandidate}" Margin="6,0,0,0"
                             ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
+                    <!-- RadioReference lookups share the row (it wraps when the window is narrow). -->
+                    <TextBlock Text="RadioReference" VerticalAlignment="Center" Margin="24,0,8,0" />
+                    <Button Content="Look up" Command="{Binding LookUpCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
+                            AutomationProperties.Name="Look up in RadioReference"
+                            ToolTip="Look the selected signals (or, with none or one selected, every signal shown) up in the RadioReference database for your county: fills in names and tones you haven't changed, and matches the possible trunked systems to real systems and sites" />
+                    <CheckBox Content="Ask again" IsChecked="{Binding LookUpRefresh}" VerticalAlignment="Center" Margin="8,0,0,0"
+                              ToolTip="Ignore the lookups kept from the last two weeks and ask RadioReference again" />
+                    <Button Content="Stop" Command="{Binding StopLookUpCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop lookup" />
+                    <Button Content="Account…" Command="{Binding RadioReferenceAccountCommand}" Margin="6,0,0,0" AutomationProperties.Name="RadioReference account"
+                            AutomationProperties.HelpText="{Binding RadioReferenceStatus}" ToolTipService.ShowOnDisabled="True">
+                        <Button.ToolTip>
+                            <TextBlock>
+                                <Run Text="Your RadioReference Premium login, the API key and your ZIP code." /><LineBreak />
+                                <Run Text="{Binding RadioReferenceStatus, Mode=OneWay}" />
+                            </TextBlock>
+                        </Button.ToolTip>
+                    </Button>
                 </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary}" Opacity="0.8" Margin="0,4,0,0" />
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding SystemsSummary}" Foreground="#FF6FA8FF" Margin="0,4,0,0" TextWrapping="Wrap"
@@ -281,6 +300,8 @@
                         </DataGridTemplateColumn>
                         <DataGridTextColumn Header="MHz" Binding="{Binding Frequency, Mode=OneWay}" Width="90" FontWeight="SemiBold" IsReadOnly="True" />
                         <DataGridTextColumn Header="Name (editable)" Binding="{Binding Name}" Width="170" />
+                        <DataGridTextColumn Header="RadioReference" Binding="{Binding Reference, Mode=OneWay}" Width="220" IsReadOnly="True"
+                                            Visibility="{Binding Source={x:Reference CompareProxy}, Path=DataContext.HasLookups, Converter={StaticResource BoolToVis}}" />
                         <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="70" IsReadOnly="True" />
                         <DataGridTextColumn Header="Change" Binding="{Binding Change, Mode=OneWay}" Width="150" IsReadOnly="True"
                                             Visibility="{Binding Source={x:Reference CompareProxy}, Path=DataContext.IsComparing, Converter={StaticResource BoolToVis}}" />

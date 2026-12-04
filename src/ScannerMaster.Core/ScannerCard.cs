@@ -9,6 +9,12 @@ namespace ScannerMaster.Core;
 public sealed record CardFavoritesList(string Name, string FileName, string RawLine);
 
 /// <summary>
+/// A talkgroup to write with a trunked system: its group (category), name, decimal id, audio type
+/// ("ALL", "ANALOG", "DIGITAL"), Uniden function tag (0 to keep the card's) and avoid flag.
+/// </summary>
+public sealed record TrunkTalkgroup(string Category, string Name, int Tgid, string AudioType = "ALL", int FunctionTag = 0, bool Avoid = false);
+
+/// <summary>
 /// The scanner's microSD card, seen as a drive while the scanner is in USB Mass Storage mode
 /// (or the card is in a card reader). Layout: &lt;drive&gt;\BCDx36HP\ with profile.cfg (settings) and
 /// a favorites folder holding f_list.cfg plus one f_NNNNNN.hpd file per favorites list.
@@ -321,12 +327,14 @@ public sealed class ScannerCard
 
     /// <summary>
     /// Adds a new favorites list holding one trunked system with one site: <paramref name="frequenciesHz"/> as the
-    /// site's frequencies (control channel first), ID Search on and one empty talkgroup group, so the scanner
-    /// follows the control channel and finds the talkgroups itself. The record layout is copied from a trunked
-    /// system already on the card. Backs up the card first. Returns (new file name, backup path).
+    /// site's frequencies (control channel first) and ID Search on, so the scanner follows the control channel and
+    /// plays every talkgroup. Known <paramref name="talkgroups"/> are written in groups by category (named, with
+    /// audio type and function tag); without them there is one empty group and the scanner finds the talkgroups
+    /// itself. The record layout is copied from a trunked system already on the card. Backs up the card first.
+    /// Returns (new file name, backup path, talkgroups written: 0 when the card has no talkgroup to copy the layout from).
     /// </summary>
-    public (string FileName, string BackupPath) WriteTrunkedSystem(string listName, string systemName, string systemType, string siteName,
-        IReadOnlyList<long> frequenciesHz)
+    public (string FileName, string BackupPath, int Talkgroups) WriteTrunkedSystem(string listName, string systemName, string systemType, string siteName,
+        IReadOnlyList<long> frequenciesHz, IReadOnlyList<TrunkTalkgroup>? talkgroups = null)
     {
         if (frequenciesHz.Count == 0) throw new InvalidOperationException("The system has no frequencies to write.");
         if (systemType.Length == 0 || systemType.Any(c => c is '\t' or '\r' or '\n')) throw new ArgumentException("Choose a system type.", nameof(systemType));
@@ -364,18 +372,46 @@ public sealed class ScannerCard
             if (f.Length > Avoid + 2) f[Avoid + 2] = "0";    // no LCN: P25 and Motorola don't need one
             sb.Append(string.Join('\t', f)).Append("\r\n");
         }
+        var written = 0;
         if (template.Group is { } group)
-            sb.Append(string.Join('\t', ClearLocation(Fill(group, "Found talkgroups", "Off")))).Append("\r\n");
+        {
+            if (talkgroups is { Count: > 0 } && template.Tgid is { } tgidTemplate)
+            {
+                foreach (var cat in talkgroups.GroupBy(t => string.IsNullOrWhiteSpace(t.Category) ? "Talkgroups" : t.Category.Trim()))
+                {
+                    sb.Append(string.Join('\t', ClearLocation(Fill(group, Clean(cat.Key, 32), "Off")))).Append("\r\n");
+                    foreach (var tg in cat)
+                    {
+                        var f = Fill(tgidTemplate, Clean(tg.Name.Length > 0 ? tg.Name : tg.Tgid.ToString(CultureInfo.InvariantCulture), 32), tg.Avoid ? "On" : "Off");
+                        f[TgidId] = tg.Tgid.ToString(CultureInfo.InvariantCulture);
+                        if (f.Length > TgidAudio && f[TgidAudio] is "ALL" or "ANALOG" or "DIGITAL") f[TgidAudio] = tg.AudioType is "ANALOG" or "DIGITAL" ? tg.AudioType : "ALL";
+                        if (f.Length > TgidFunc && tg.FunctionTag > 0) f[TgidFunc] = tg.FunctionTag.ToString(CultureInfo.InvariantCulture);
+                        if (f.Length > TgidAlertTone && f[TgidAlertTone] is "On" or "Off") f[TgidAlertTone] = "Off";
+                        if (f.Length > TgidNumberTag) f[TgidNumberTag] = "Off";   // number tags and priority belong to the template's talkgroup
+                        if (f.Length > TgidPriority) f[TgidPriority] = "Off";
+                        sb.Append(string.Join('\t', f)).Append("\r\n");
+                        written++;
+                    }
+                }
+            }
+            else sb.Append(string.Join('\t', ClearLocation(Fill(group, "Found talkgroups", "Off")))).Append("\r\n");
+        }
 
         WriteAtomically(Path.Combine(FavoritesFolder, fileName), sb.ToString());
         Register(flistLines, flTemplate, fileName, name);
-        return (fileName, backup);
+        return (fileName, backup, written);
     }
 
     /// <summary>Trunk record fields after type, id, parent id, name, avoid: date, system type, ID search, ..., quick key, number tag.</summary>
     private const int TrunkType = 6, TrunkIdSearch = 7, TrunkQuickKey = 12;
 
-    private sealed record TrunkTemplate(List<string> Header, string Trunk, string? DeptQuickKeys, string Site, string Freq, string? Group);
+    /// <summary>
+    /// TGID record fields after type, id, parent id, name, avoid: TGID, audio type, function tag, delay, volume offset,
+    /// alert tone, alert volume, alert colour, alert pattern, number tag, priority, TDMA slot.
+    /// </summary>
+    private const int TgidId = 5, TgidAudio = 6, TgidFunc = 7, TgidAlertTone = 10, TgidNumberTag = 14, TgidPriority = 15;
+
+    private sealed record TrunkTemplate(List<string> Header, string Trunk, string? DeptQuickKeys, string Site, string Freq, string? Group, string? Tgid);
 
     /// <summary>A favorites file with a Trunk record followed by a Site and T-Freq records in the expected layout.</summary>
     private TrunkTemplate? FindTrunkedTemplate()
@@ -392,7 +428,12 @@ public sealed class ScannerCard
             var site = lines.Skip(trunkIndex).FirstOrDefault(l => l.StartsWith("Site\t", StringComparison.Ordinal));
             var freq = lines.Skip(trunkIndex).FirstOrDefault(l => l.StartsWith("T-Freq\t", StringComparison.Ordinal));
             var group = lines.Skip(trunkIndex).FirstOrDefault(l => l.StartsWith("T-Group\t", StringComparison.Ordinal));
+            var tgid = lines.Skip(trunkIndex).FirstOrDefault(l => l.StartsWith("TGID\t", StringComparison.Ordinal));
             if (site is null || freq is null) continue;
+            // Only a talkgroup in the layout we know (TGID number, then an audio type) is copied.
+            if (tgid?.Split('\t') is { } tf && (tf.Length <= TgidAudio || tf[Avoid] is not ("On" or "Off") ||
+                    !int.TryParse(tf[TgidId], NumberStyles.None, CultureInfo.InvariantCulture, out _) || tf[TgidAudio] is not ("ALL" or "ANALOG" or "DIGITAL")))
+                tgid = null;
 
             // Sanity-check the layout: avoid flags in place, a system type, a site location, a frequency in Hz.
             var t = lines[trunkIndex].Split('\t');
@@ -404,7 +445,7 @@ public sealed class ScannerCard
                 !long.TryParse(f[Avoid + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var hz) || hz is < 25_000_000 or > 1_300_000_000)
                 continue;
             var dqk = trunkIndex + 1 < lines.Length && lines[trunkIndex + 1].StartsWith("DQKs_Status\t", StringComparison.Ordinal) ? lines[trunkIndex + 1] : null;
-            var template = new TrunkTemplate(header, lines[trunkIndex], dqk, site, freq, group);
+            var template = new TrunkTemplate(header, lines[trunkIndex], dqk, site, freq, group, tgid);
             var native = new[] { lines[trunkIndex], site, freq }.All(l => l.Split('\t') is var x && x[1].Length == 0);
             if (native) return template;
             fallback ??= template;

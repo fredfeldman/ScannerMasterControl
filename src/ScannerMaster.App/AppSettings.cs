@@ -114,6 +114,29 @@ public sealed class SignalFinderSettings
     public string AlertBands { get; set; } = "";
 }
 
+/// <summary>
+/// The RadioReference account used to look found signals up. The password and API key are kept encrypted for
+/// this Windows user (<see cref="Secret"/>); on another PC or account they can't be read and must be entered again.
+/// </summary>
+public sealed class RadioReferenceSettings
+{
+    public string Username { get; set; } = "";
+    public string ProtectedPassword { get; set; } = "";
+    public string ProtectedAppKey { get; set; } = "";
+
+    /// <summary>Home ZIP code: its county is searched first.</summary>
+    public string Zip { get; set; } = "";
+
+    /// <summary>Also search the whole state when the county has nothing.</summary>
+    public bool SearchState { get; set; } = true;
+
+    /// <summary>Talkgroups from RadioReference go to the card with a matched system.</summary>
+    public bool WriteTalkgroups { get; set; } = true;
+
+    /// <summary>Skip encrypted talkgroups (they can't be heard) instead of writing them set to avoid.</summary>
+    public bool SkipEncrypted { get; set; }
+}
+
 public sealed class AppSettings
 {
     public List<ScannerSettings> Scanners { get; set; } = [];
@@ -126,6 +149,8 @@ public sealed class AppSettings
     public RemoteSettings Remote { get; set; } = new();
 
     public SignalFinderSettings SignalFinder { get; set; } = new();
+
+    public RadioReferenceSettings RadioReference { get; set; } = new();
 
     // Phase 2/3 single-scanner fields, read once and moved into Scanners[0].
     public string? SerialPort { get; set; }

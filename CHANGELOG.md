@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder: RadioReference lookup
+- **Look up** asks the RadioReference database about the selected signals, or every signal shown, and puts what it lists in a new **RadioReference** column: description, category, mode, tone and whether it's encrypted. It searches your county first, then the whole state. Names and tones you haven't changed are filled in.
+- Possible trunked systems are matched to the real system and site whose frequencies hold the found control channel. The System column and the summary show the real name, type and site.
+- **Write system to card…** then writes that system under its real name and type with all the site's frequencies. It can also write the system's talkgroups, grouped by category, with names, audio type and function tag. Encrypted talkgroups are set to avoid, or left out. The talkgroup layout is copied from a talkgroup already on the card.
+- **Account…** holds your RadioReference username and password, the program's API key and your ZIP code, with a **Test** button. The password and key are stored encrypted for your Windows account, never as plain text.
+- You need a RadioReference Premium subscription. The API key is issued by RadioReference (apply at https://www.radioreference.com/account/api/apply).
+- Lookups are kept for two weeks, so the same signals aren't asked for again. **Ask again** refreshes them.
+- The **Report** and **Export CSV** include the RadioReference column.
+- Tested against a stand-in for the RadioReference service; not yet tried against the live service or on a scanner [verify].
+
+### Signal finder: sweep report
+- A new **Report…** button beside **Export CSV…** saves the sweep shown as one web page to keep, print or share, and opens it in your browser. It works for a running sweep, one just ended, or a saved sweep that's open.
+- The page shows:
+  - what was swept: range, bins, source, band plan and how long it watched, with counts of new, known and always-on signals;
+  - the spectrum (average and max hold) with the signals marked. A saved sweep doesn't keep its spectrum, so it gets a map of the signals by frequency, as tall as their SNR;
+  - transmissions by hour of the day;
+  - the possible trunked systems, the comparison with an earlier sweep and the Repeat log, when there are any;
+  - a table of the signals with names, tones, systems, changes, levels, how busy they were, an activity bar of when each was on, and what the scanner heard.
+- The page is self-contained (no scripts or outside files), prints cleanly, and follows the browser's light or dark setting. Ignored signals are left out when **Hide ignored** is ticked, as in the grid.
+
 ## 1.21.0 (2026-12-03)
 
 ### Signal finder: a found trunked system to the scanner

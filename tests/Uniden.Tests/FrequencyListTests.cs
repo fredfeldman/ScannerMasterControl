@@ -212,7 +212,7 @@ public sealed class ScannerCardTests : IDisposable
         File.AppendAllText(Path.Combine(Fav, "f_list.cfg"), "F-List\tCounty\tf_000009.hpd\tOff\tOn\tOff\t0\tOff\tOff\tOff\t\r\n");
         Assert.Equal(["P25Standard"], Card.TrunkTypesOnCard());
 
-        var (file, backup) = Card.WriteTrunkedSystem("Found 851", "System 1 (800 MHz)", "Motorola", "Found by SDR", [851_012_500, 851_062_500, 851_162_500]);
+        var (file, backup, _) = Card.WriteTrunkedSystem("Found 851", "System 1 (800 MHz)", "Motorola", "Found by SDR", [851_012_500, 851_062_500, 851_162_500]);
         _created.Add(backup);
         Assert.Equal("f_000010.hpd", file);
         Assert.Equal("F-List\tFound 851\tf_000010.hpd\tOff\tOn\tOff\t0\tOff\tOff\tOff\t", File.ReadAllLines(Path.Combine(Fav, "f_list.cfg")).Last());
@@ -233,6 +233,50 @@ public sealed class ScannerCardTests : IDisposable
         // Read back: a trunked list with no talkgroups yet.
         Assert.Empty(Card.ReadFavoritesList(Card.ReadFavoritesLists().Single(f => f.Name == "Found 851")).Entries);
         Assert.Throws<InvalidOperationException>(() => Card.WriteTrunkedSystem("Found 851", "x", "Motorola", "x", [851_012_500]));
+    }
+
+    [Fact]
+    public void Writes_a_trunked_system_with_its_talkgroups_in_the_cards_own_layout()
+    {
+        File.WriteAllText(Path.Combine(Fav, "f_000009.hpd"), ScannerTrunkFile);
+        File.AppendAllText(Path.Combine(Fav, "f_list.cfg"), "F-List\tCounty\tf_000009.hpd\tOff\tOn\tOff\t0\tOff\tOff\tOff\t\r\n");
+
+        TrunkTalkgroup[] tgs =
+        [
+            new("Law", "PD Disp", 1001, "DIGITAL", 2),
+            new("Fire", "FD Enc", 2001, "DIGITAL", 3, Avoid: true),
+            new("Law", "PD Tac", 1002),   // no function tag: the card's is kept
+        ];
+        var (file, backup, written) = Card.WriteTrunkedSystem("Metro", "Metro P25", "P25Standard", "Simulcast", [857_887_500, 858_887_500], tgs);
+        _created.Add(backup);
+        Assert.Equal(3, written);
+
+        var lines = File.ReadAllLines(Path.Combine(Fav, file));
+        Assert.Equal(
+        [
+            "T-Group\t\t\tLaw\tOff\t0.000000\t0.000000\t0.0\tCircle\t",
+            "TGID\t\t\tPD Disp\tOff\t1001\tDIGITAL\t2\t2\t0\tOff\tAuto\tOff\tOn\tOff\tOff\tSrch",
+            "TGID\t\t\tPD Tac\tOff\t1002\tALL\t2\t2\t0\tOff\tAuto\tOff\tOn\tOff\tOff\tSrch",
+            "T-Group\t\t\tFire\tOff\t0.000000\t0.000000\t0.0\tCircle\t",
+            "TGID\t\t\tFD Enc\tOn\t2001\tDIGITAL\t3\t2\t0\tOff\tAuto\tOff\tOn\tOff\tOff\tSrch",
+        ], lines[7..]);
+
+        var back = Card.ReadFavoritesList(Card.ReadFavoritesLists().Single(f => f.Name == "Metro"));
+        Assert.Equal([("1001", "Law"), ("1002", "Law"), ("2001", "Fire")], back.Entries.Select(e => (e.Tgid, e.Department)));
+        Assert.True(back.Entries[2].Avoid);
+    }
+
+    [Fact]
+    public void Talkgroups_are_left_out_when_the_card_has_none_to_copy()
+    {
+        // A trunked system without a TGID record: the layout of a talkgroup is unknown.
+        var noTgid = ScannerTrunkFile[..ScannerTrunkFile.IndexOf("TGID", StringComparison.Ordinal)];
+        File.WriteAllText(Path.Combine(Fav, "f_000009.hpd"), noTgid);
+        File.AppendAllText(Path.Combine(Fav, "f_list.cfg"), "F-List\tCounty\tf_000009.hpd\tOff\tOn\tOff\t0\tOff\tOff\tOff\t\r\n");
+        var (file, backup, written) = Card.WriteTrunkedSystem("Metro", "Metro P25", "P25Standard", "Simulcast", [857_887_500], [new("Law", "PD", 1001)]);
+        _created.Add(backup);
+        Assert.Equal(0, written);
+        Assert.Equal("T-Group\t\t\tFound talkgroups\tOff\t0.000000\t0.000000\t0.0\tCircle\t", File.ReadAllLines(Path.Combine(Fav, file)).Last());
     }
 
     [Fact]
