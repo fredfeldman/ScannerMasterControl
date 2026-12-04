@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.22.0 (2026-12-04)
 
 ### Signal finder: RadioReference lookup
 - **Look up** asks the RadioReference database about the selected signals, or every signal shown, and puts what it lists in a new **RadioReference** column: description, category, mode, tone and whether it's encrypted. It searches your county first, then the whole state. Names and tones you haven't changed are filled in.
