@@ -583,6 +583,16 @@ public sealed class SpectrumDisplay : FrameworkElement
         e.Handled = true;
     }
 
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        // Another window or a toast took the mouse mid-drag: end the drag, or the line would follow the mouse unpressed.
+        if (!_thresholdDrag) return;
+        _thresholdDrag = false;
+        _dragFloor = float.NaN;
+        InvalidateVisual();
+    }
+
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         if (_thresholdDrag)

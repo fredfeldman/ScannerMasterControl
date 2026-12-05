@@ -205,7 +205,8 @@ public static class UploadRequests
 
 /// <summary>
 /// Sends finished calls to the user's upload targets in the background, one at a time, retrying a failed upload
-/// up to three times (after 10 s, 1 min, 5 min). Calls that arrive while the queue is full (500) are dropped.
+/// up to three times (after 10 s, 1 min, 5 min). Calls that arrive while the queue is full (500) are counted as
+/// failed and not sent.
 /// </summary>
 public sealed class CallUploader : IAsyncDisposable
 {
@@ -213,8 +214,8 @@ public sealed class CallUploader : IAsyncDisposable
 
     private readonly HttpClient _http;
     private readonly Func<string, CancellationToken, Task<byte[]>> _toM4a;
-    private readonly Channel<(UploadCall Call, UploadTarget Target, int Attempt)> _queue =
-        Channel.CreateBounded<(UploadCall, UploadTarget, int)>(new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.DropWrite });
+    // FullMode Wait: TryWrite then returns false when the queue is full (with DropWrite it returns true and drops the call).
+    private readonly Channel<(UploadCall Call, UploadTarget Target, int Attempt)> _queue;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _worker;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -222,8 +223,10 @@ public sealed class CallUploader : IAsyncDisposable
     private int _sent, _failed, _pending;
 
     /// <param name="toM4a">Turns a WAV file into AAC in an M4A container (for OpenMHz and Broadcastify).</param>
-    public CallUploader(HttpClient http, Func<string, CancellationToken, Task<byte[]>> toM4a, Func<TimeSpan, CancellationToken, Task>? delay = null)
+    public CallUploader(HttpClient http, Func<string, CancellationToken, Task<byte[]>> toM4a, Func<TimeSpan, CancellationToken, Task>? delay = null,
+        int capacity = 500)
     {
+        _queue = Channel.CreateBounded<(UploadCall, UploadTarget, int)>(new BoundedChannelOptions(capacity) { FullMode = BoundedChannelFullMode.Wait });
         _http = http;
         _toM4a = toM4a;
         _delay = delay ?? Task.Delay;
@@ -249,15 +252,21 @@ public sealed class CallUploader : IAsyncDisposable
     /// <summary>Queues the call for every enabled target that wants it; returns how many.</summary>
     public int Enqueue(UploadCall call)
     {
-        var n = 0;
+        int n = 0, dropped = 0;
         foreach (var t in _targets)
         {
             if (!t.Wants(call) || t.Problem() is not null) continue;
-            if (!_queue.Writer.TryWrite((call, t, 0))) break;
+            if (!_queue.Writer.TryWrite((call, t, 0)))
+            {
+                Interlocked.Increment(ref _failed);
+                dropped++;
+                Log?.Invoke($"{t.Name}: too many calls waiting; skipped TG {call.Talkgroup} at {call.Start.ToLocalTime():HH:mm:ss}");
+                continue;
+            }
             Interlocked.Increment(ref _pending);
             n++;
         }
-        if (n > 0) Changed?.Invoke();
+        if (n > 0 || dropped > 0) Changed?.Invoke();
         return n;
     }
 

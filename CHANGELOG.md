@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **Uploads:** when the upload queue was full (500 calls, for example during a long outage of the service), calls were dropped but still counted as waiting, so the count never went back to 0. They are now counted as failed, with a line in the log.
+- **RTL-SDR:** if processing the received samples failed, listening went silent with no error and the dongle kept streaming until Stop. It now stops and shows the error.
+- **Signal finder:** if another window or a notification took the mouse while you were dragging the threshold line, the line kept following the mouse after you let go.
+
 ## 1.29.0 (2026-12-05)
 
 ### Signal finder

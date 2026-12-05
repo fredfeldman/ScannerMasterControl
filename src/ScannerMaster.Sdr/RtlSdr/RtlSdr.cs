@@ -223,7 +223,7 @@ public sealed unsafe class RtlSdrDevice : IDisposable
     public void Stream(Action<byte[]> onBlock, CancellationToken ct)
     {
         Check(RtlSdrNative.ResetBuffer(_device), "Starting to receive");
-        var state = new StreamState(onBlock);
+        var state = new StreamState(onBlock, _device);
         var handle = GCHandle.Alloc(state);
         var device = _device;
         using var cancel = ct.Register(() => RtlSdrNative.CancelAsync(device));
@@ -241,9 +241,10 @@ public sealed unsafe class RtlSdrDevice : IDisposable
         }
     }
 
-    private sealed class StreamState(Action<byte[]> onBlock)
+    private sealed class StreamState(Action<byte[]> onBlock, nint device)
     {
         public Action<byte[]> OnBlock { get; } = onBlock;
+        public nint Device { get; } = device;
         public Exception? Error;
     }
 
@@ -258,6 +259,8 @@ public sealed unsafe class RtlSdrDevice : IDisposable
         catch (Exception ex)
         {
             state.Error = ex;
+            // Stop receiving, so Stream returns and reports the error instead of streaming on into nothing.
+            RtlSdrNative.CancelAsync(state.Device);
         }
     }
 

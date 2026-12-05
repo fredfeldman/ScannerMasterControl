@@ -123,6 +123,41 @@ public class CallUploadTests : IDisposable
         Assert.Contains(logs, m => m.Contains("Invalid API key"));
     }
 
+    private sealed class StuckServer : HttpMessageHandler
+    {
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Started;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Started);
+            await Release.Task.WaitAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task A_call_that_finds_the_queue_full_counts_as_failed_not_waiting()
+    {
+        var server = new StuckServer();
+        await using var uploader = new CallUploader(new HttpClient(server), FakeM4a, capacity: 1);
+        var logs = new List<string>();
+        uploader.Log += m => { lock (logs) logs.Add(m); };
+        uploader.Targets = [new UploadTarget(UploadKind.RdioScanner, true, "http://rdio.local", "k", "1")];
+
+        Assert.Equal(1, uploader.Enqueue(Call()));
+        await Until(() => Volatile.Read(ref server.Started) == 1);   // the first is being sent; the queue is empty
+        Assert.Equal(1, uploader.Enqueue(Call()));                    // fills the one slot
+        Assert.Equal(0, uploader.Enqueue(Call()));                    // no room
+        Assert.Equal(1, uploader.Failed);
+        Assert.Equal(2, uploader.Pending);
+        lock (logs) Assert.Contains(logs, m => m.Contains("too many calls waiting"));
+
+        server.Release.SetResult();
+        await Until(() => uploader.Sent == 2);
+        Assert.Equal(0, uploader.Pending);
+    }
+
     [Fact]
     public void Targets_pick_their_calls_by_system_and_talkgroup()
     {
