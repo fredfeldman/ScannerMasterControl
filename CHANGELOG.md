@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.30.0 (2026-12-05)
 
 ### Safer
 - **Renaming a scanner keeps its call history.** Its logged calls move to the new name (before, its call log went empty), and a name another scanner already has is refused.
