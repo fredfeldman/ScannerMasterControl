@@ -1676,6 +1676,12 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             Status = "Closed the saved sweep (it's still under Saved sweeps).";
             return;
         }
+        if (IsRunning && IsRepeating)
+        {
+            // Each Repeat run is compared with the one before, so it has to be saved whole.
+            Status = "Repeat is in the middle of a run, which is compared with the last one as a whole. Wait for the run to end, or stop repeating, then clear.";
+            return;
+        }
         // A finished sweep was saved when it ended; clearing it here leaves the saved copy alone. A running one is
         // saved as it stands (names, tones, lookups and all) and what is found from now on goes to a new saved sweep.
         if (IsRunning)

@@ -855,12 +855,16 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
 
     private int _reloadGeneration;
     private int _totalCalls;
+    private int _arrived;   // calls logged since the app started; tells a reload that one came in while it read
 
     /// <summary>Reads the call log in the background (a big log or a slow disk mustn't freeze the window).</summary>
-    private async void ReloadCalls()
+    private void ReloadCalls() => ReloadCallsAsync(retry: true);
+
+    private async void ReloadCallsAsync(bool retry)
     {
         var generation = ++_reloadGeneration;
         var (filter, name) = (CallFilter, Name);
+        var arrived = _arrived;
         List<LoggedCall> rows;
         int total;
         try
@@ -874,6 +878,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             return;
         }
         if (generation != _reloadGeneration) return;   // a newer search has started
+        // A call logged while reading may be missing from the rows or the count: read once more.
+        if (retry && _arrived != arrived) { ReloadCallsAsync(retry: false); return; }
         Calls.Clear();
         foreach (var lc in rows) Calls.Add(new RecentCall(lc.Call, lc.AudioPath));
         if (_liveCall is not null && string.IsNullOrWhiteSpace(CallFilter)) Calls.Insert(0, _liveCall);
@@ -1004,6 +1010,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         {
             var id = _log.Add(Name, call, path);
             _totalCalls++;
+            _arrived++;
             CallLogged?.Invoke(this, call, path, id);
         }
         catch (Exception ex)

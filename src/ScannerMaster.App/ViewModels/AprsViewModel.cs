@@ -281,6 +281,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
     private void Show(LoggedAprs logged)
     {
         _totalPackets++;
+        _arrived++;
         if (!Matches(logged)) { UpdateSummary(); return; }
         Packets.Insert(0, new AprsRow(logged));
         while (Packets.Count > MaxRows) Packets.RemoveAt(Packets.Count - 1);
@@ -318,17 +319,23 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
 
     private int _reloadGeneration;
     private int _totalPackets;
+    private int _arrived;   // packets shown since the app started; tells a reload that one came in while it read
 
     /// <summary>Reads the log in the background, so typing in the filter doesn't stall the window on a big log.</summary>
     [RelayCommand]
-    private async Task Reload()
+    private Task Reload() => ReloadAsync(retry: true);
+
+    private async Task ReloadAsync(bool retry)
     {
         var generation = ++_reloadGeneration;
         var filter = Filter;
+        var arrived = _arrived;
         try
         {
             var (rows, total) = await Task.Run(() => (_log.Query(filter, limit: MaxRows), _log.Count()));
             if (generation != _reloadGeneration) return;   // a newer search has started
+            // A packet that came in while reading may be missing from the rows or the count: read once more.
+            if (retry && _arrived != arrived) { await ReloadAsync(retry: false); return; }
             Packets.Clear();
             Stations.Clear();
             _stations.Clear();

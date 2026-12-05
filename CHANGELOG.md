@@ -8,6 +8,9 @@
 - **Talkgroup ranges with spaces work for uploads.** "1200 - 1299" used to stop every upload for that target.
 - **Renaming a scanner to the name of one removed earlier asks first,** because the old scanner's calls would show in its log.
 - **Import from card waits for a backup, restore or write to finish.**
+- **Look up in RadioReference no longer asks every time.** The button looks up every signal shown (or the ones selected, when you pick several); right-click a row for "Look up selected" or "Classify selected".
+- **Call and APRS packet totals stay right** when a call or packet arrives while a search is being read.
+- **Clear waits during a Repeat run,** because each run is compared with the last one as a whole.
 
 ## 1.30.0 (2026-12-05)
 

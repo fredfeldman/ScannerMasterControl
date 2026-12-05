@@ -330,7 +330,7 @@
                             <TextBlock Text="RadioReference" VerticalAlignment="Center" Margin="24,0,8,0" />
                             <Button Content="Look up" Command="{Binding LookUpCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
                                     AutomationProperties.Name="Look up in RadioReference"
-                                    ToolTip="Look the selected signals (or, with none or one selected, every signal shown) up in the RadioReference database for your county: fills in names and tones you haven't changed, and matches the possible trunked systems to real systems and sites" />
+                                    ToolTip="Look the selected signals (or, with none or one selected, every signal shown; right-click a row to look up just that one) up in the RadioReference database for your county: fills in names and tones you haven't changed, and matches the possible trunked systems to real systems and sites" />
                             <CheckBox Content="Ask again" IsChecked="{Binding LookUpRefresh}" VerticalAlignment="Center" Margin="8,0,0,0"
                                       ToolTip="Ignore the lookups kept from the last two weeks and ask RadioReference again" />
                             <Button Content="Stop lookup" Command="{Binding StopLookUpCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop lookup" />
@@ -392,6 +392,14 @@
                             </Style.Triggers>
                         </Style>
                     </DataGrid.RowStyle>
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Look up selected in RadioReference" Command="{Binding LookUpSelectedCommand}"
+                                      CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <MenuItem Header="Classify selected" Command="{Binding ClassifyCommand}"
+                                      CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
                     <DataGrid.Columns>
                         <DataGridTemplateColumn Header="" Width="18" IsReadOnly="True">
                             <DataGridTemplateColumn.CellTemplate>

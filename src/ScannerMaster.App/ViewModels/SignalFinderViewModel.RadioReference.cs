@@ -18,7 +18,7 @@ public sealed partial class SignalFinderViewModel
 
     private CancellationTokenSource? _lookupCts;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(LookUpCommand), nameof(StopLookUpCommand), nameof(RadioReferenceAccountCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(LookUpCommand), nameof(LookUpSelectedCommand), nameof(StopLookUpCommand), nameof(RadioReferenceAccountCommand))]
     private bool _isLookingUp;
 
     /// <summary>Ignore the cached lookups and ask RadioReference again.</summary>
@@ -92,7 +92,13 @@ public sealed partial class SignalFinderViewModel
     /// and tones the user hasn't set, and matches the possible trunked systems among them to real systems and sites.
     /// </summary>
     [RelayCommand(CanExecute = nameof(NotLookingUp))]
-    private async Task LookUp(System.Collections.IList? selected)
+    private Task LookUp(System.Collections.IList? selected) => RunLookUpAsync(selected, onlySelected: false);
+
+    /// <summary>Looks up just the selected signals, even one (the grid's right-click menu).</summary>
+    [RelayCommand(CanExecute = nameof(NotLookingUp))]
+    private Task LookUpSelected(System.Collections.IList? selected) => RunLookUpAsync(selected, onlySelected: true);
+
+    private async Task RunLookUpAsync(System.Collections.IList? selected, bool onlySelected)
     {
         if (!RadioReferenceReady)
         {
@@ -101,16 +107,13 @@ public sealed partial class SignalFinderViewModel
         }
         var chosen = Rows(selected).Where(r => !r.IsGhost).ToList();
         var shown = Candidates.Where(r => !r.IsGhost).ToList();
-        var rows = chosen.Count > 1 ? chosen : shown;
-        if (chosen.Count == 1 && shown.Count > 1)
+        // One selected row is usually just the current row, so the button looks up everything shown;
+        // the right-click menu's "Look up selected" is for one signal.
+        var rows = onlySelected || chosen.Count > 1 ? chosen : shown;
+        if (onlySelected && chosen.Count == 0)
         {
-            // One row is selected (often just the current row): ask rather than guess between it and all of them.
-            var answer = System.Windows.MessageBox.Show(
-                $"Look up only {chosen[0].Frequency} MHz?\n\nYes: just the selected signal.\nNo: all {shown.Count:N0} signals shown.",
-                "Look up in RadioReference", System.Windows.MessageBoxButton.YesNoCancel, System.Windows.MessageBoxImage.Question,
-                System.Windows.MessageBoxResult.Yes);
-            if (answer == System.Windows.MessageBoxResult.Cancel) return;
-            rows = answer == System.Windows.MessageBoxResult.Yes ? chosen : shown;
+            Status = "Select the signals to look up first.";
+            return;
         }
         if (rows.Count == 0)
         {
