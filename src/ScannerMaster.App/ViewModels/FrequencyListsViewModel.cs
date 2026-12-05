@@ -90,13 +90,23 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         MarkDirty();
     }
 
-    /// <summary>Called by the view when a grid cell edit is committed.</summary>
+    /// <summary>Called by the view when a grid cell edit is committed. The change is saved a moment later.</summary>
     public void MarkDirty()
     {
         if (SelectedList is not { } s) return;
         s.IsDirty = true;
         s.RefreshSummary();
+        _autoSave ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(1.5),
+            System.Windows.Threading.DispatcherPriority.Background, (_, _) =>
+            {
+                _autoSave?.Stop();
+                SaveAll();
+            }, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        _autoSave.Stop();
+        _autoSave.Start();
     }
+
+    private System.Windows.Threading.DispatcherTimer? _autoSave;
 
     [ObservableProperty] private string _listName = "";
 
@@ -113,7 +123,25 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         foreach (var path in Directory.EnumerateFiles(_folder, "*" + FrequencyList.JsonExtension).Order())
         {
             try { Lists.Add(new SavedList(FrequencyList.LoadJson(path), path)); }
-            catch (Exception ex) { AppLog.Warn($"Could not load list {path}: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                // Keep the unreadable file, and use the copy from the save before it if there is one.
+                AppLog.Warn($"Could not load list {path}: {ex.Message}");
+                var backup = AtomicFile.BackupPath(path);
+                FrequencyList? earlier = null;
+                try { if (File.Exists(backup)) earlier = FrequencyList.LoadJson(backup); }
+                catch (Exception bex) { AppLog.Warn($"Could not load {backup}: {bex.Message}"); }
+                var aside = AtomicFile.SetAside(path);
+                if (earlier is not null)
+                {
+                    var item = new SavedList(earlier, path);
+                    Save(item);
+                    Lists.Add(item);
+                }
+                Status = $"The list file {System.IO.Path.GetFileName(path)} couldn't be read" +
+                         (earlier is not null ? "; its copy from the save before was used" : "") +
+                         (aside is not null ? $". The unreadable file was kept as {System.IO.Path.GetFileName(aside)}." : ".");
+            }
         }
         SelectedList = Lists.FirstOrDefault();
     }
@@ -178,7 +206,7 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
             item.List.SaveJson(item.Path);
             item.IsDirty = false;
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Status = $"Could not save '{item.Name}': {ex.Message}";
         }

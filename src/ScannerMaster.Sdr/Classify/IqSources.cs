@@ -393,7 +393,7 @@ public sealed class ToolIqSource(SweepTool tool, string? folder = null) : IIqSou
             }
             catch (OperationCanceledException)
             {
-                try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+                await ToolProcess.StopAsync(process).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 throw new IOException($"{ExeName(tool)} didn't finish. Is the SDR plugged in and free?");
             }
@@ -505,7 +505,8 @@ public sealed class ToolIqSource(SweepTool tool, string? folder = null) : IIqSou
             }
             finally
             {
-                try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+                // Wait for it to let go of the SDR: on a retune the same program opens it again straight away.
+                await ToolProcess.StopAsync(process).ConfigureAwait(false);
             }
         }
     }

@@ -4,6 +4,36 @@ using System.Runtime.CompilerServices;
 
 namespace ScannerMaster.Sdr;
 
+/// <summary>Stopping the SDR makers' command-line programs.</summary>
+internal static class ToolProcess
+{
+    /// <summary>
+    /// Kills the program and waits (up to 3 s) until it has gone, so it has let go of the SDR before the next
+    /// program opens it; otherwise that one fails with "resource busy".
+    /// </summary>
+    public static async Task StopAsync(Process process, TimeSpan grace = default)
+    {
+        try
+        {
+            if (grace > TimeSpan.Zero)
+            {
+                // It closed its output: give it a moment to exit by itself, so its exit code is its own.
+                using var exit = new CancellationTokenSource(grace);
+                try { await process.WaitForExitAsync(exit.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+            }
+            if (process.HasExited) return;
+            process.Kill(entireProcessTree: true);
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await process.WaitForExitAsync(wait.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException or NotSupportedException)
+        {
+            // Already gone, or won't die: nothing more to do.
+        }
+    }
+}
+
 /// <summary>What to sweep.</summary>
 /// <param name="LnaDb">HackRF LNA (IF) gain 0-40 dB in 8 dB steps; RTL-SDR/SoapySDR: overall gain.</param>
 /// <param name="VgaDb">HackRF VGA (baseband) gain 0-62 dB in 2 dB steps.</param>
@@ -153,6 +183,7 @@ public sealed class SweepToolSource : ISpectrumSource
         process.BeginErrorReadLine();
         using var stop = ct.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* already gone */ } });
         var rows = 0;
+        var ended = false;
         try
         {
             while (true)
@@ -160,7 +191,11 @@ public sealed class SweepToolSource : ISpectrumSource
                 string? line;
                 try { line = await process.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { yield break; }
-                if (line is null) break;
+                if (line is null)
+                {
+                    ended = true;
+                    break;
+                }
                 if (SweepCsv.TryParse(line, out var row))
                 {
                     rows++;
@@ -170,7 +205,7 @@ public sealed class SweepToolSource : ISpectrumSource
         }
         finally
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            await ToolProcess.StopAsync(process, ended ? TimeSpan.FromSeconds(2) : default).ConfigureAwait(false);
         }
         if (ct.IsCancellationRequested) yield break;
         await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -181,6 +216,8 @@ public sealed class SweepToolSource : ISpectrumSource
             var last = text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
             if (rows == 0)
                 throw new IOException($"{Path.GetFileName(exe)} stopped without data (exit code {process.ExitCode}){(last is null ? "" : $": {last}")}. Is the SDR plugged in and its driver installed?");
+            // It failed part-way (the SDR unplugged, a crash): say so, rather than letting it look like a normal end.
+            throw new IOException($"{Path.GetFileName(exe)} stopped part-way (exit code {process.ExitCode}){(last is null ? "" : $": {last}")}. Is the SDR still plugged in?");
         }
     }
 }

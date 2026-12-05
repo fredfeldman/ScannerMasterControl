@@ -21,6 +21,8 @@ public partial class MainWindow : Window
         _vm = new MainViewModel(_settings, _log, Dispatcher);
         DataContext = _vm;
         RestorePlacement();
+        if (_settings.LoadProblem is { } problem)
+            Loaded += (_, _) => MessageBox.Show(this, problem, "Scanner Master Control", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     /// <summary>Puts the window back where it was, if that spot is still on a connected screen.</summary>

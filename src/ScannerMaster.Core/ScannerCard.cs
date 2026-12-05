@@ -140,17 +140,65 @@ public sealed class ScannerCard
 
         var safety = Backup(DefaultBackupPath("before-restore"));
 
-        // Replace the favorites folder's files.
-        foreach (var f in Directory.EnumerateFiles(FavoritesFolder))
-            File.Delete(f);
-        foreach (var e in favEntries)
+        // Unpack everything beside the favorites folder first, so a damaged backup or a card pulled out part-way
+        // leaves the card as it was. Only then swap the folders, which is two renames on the card itself.
+        var favorites = Path.GetFullPath(FavoritesFolder).TrimEnd(Path.DirectorySeparatorChar);
+        var staging = favorites + ".restoring";
+        var old = favorites + ".old";
+        DeleteFolder(staging);
+        DeleteFolder(old);
+        var profileTmp = ProfileFile + ".restoring";
+        try
         {
-            var dest = Path.Combine(FavoritesFolder, e.FullName[favPrefix.Length..].Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            e.ExtractToFile(dest, overwrite: true);
+            Directory.CreateDirectory(staging);
+            foreach (var e in favEntries)
+            {
+                var dest = Path.Combine(staging, e.FullName[favPrefix.Length..].Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                e.ExtractToFile(dest, overwrite: true);
+            }
+            profile?.ExtractToFile(profileTmp, overwrite: true);
+            // Keep any folders inside the favorites folder that the backup doesn't have (only its files are replaced).
+            if (Directory.Exists(favorites))
+                foreach (var dir in Directory.EnumerateDirectories(favorites))
+                {
+                    var target = Path.Combine(staging, Path.GetFileName(dir));
+                    if (!Directory.Exists(target)) CopyFolder(dir, target);
+                }
         }
-        profile?.ExtractToFile(ProfileFile, overwrite: true);
+        catch
+        {
+            DeleteFolder(staging);
+            try { File.Delete(profileTmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+
+        if (Directory.Exists(favorites)) Directory.Move(favorites, old);
+        try
+        {
+            Directory.Move(staging, favorites);
+        }
+        catch
+        {
+            if (Directory.Exists(old) && !Directory.Exists(favorites)) Directory.Move(old, favorites);
+            throw;
+        }
+        if (profile is not null) File.Move(profileTmp, ProfileFile, overwrite: true);
+        DeleteFolder(old);
         return safety;
+    }
+
+    private static void DeleteFolder(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn($"Could not remove {path}: {ex.Message}"); }
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.EnumerateFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.EnumerateDirectories(from)) CopyFolder(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
     // ------------------------------------------------------------------ reading

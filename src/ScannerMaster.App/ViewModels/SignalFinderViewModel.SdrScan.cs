@@ -73,6 +73,13 @@ public sealed partial class SignalFinderViewModel
 
     private async Task ScanWithSdrAsync(List<CandidateRow> rows)
     {
+        await _sdrGate.WaitAsync();
+        try { await StartScanningAsync(rows); }
+        finally { _sdrGate.Release(); }
+    }
+
+    private async Task StartScanningAsync(List<CandidateRow> rows)
+    {
         await EndSdrListeningAsync(resume: false);
         IIqSource iq;
         try
@@ -187,10 +194,10 @@ public sealed partial class SignalFinderViewModel
             await scanner.RunAsync(iq, gains, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is IOException or FileNotFoundException or ArgumentException or InvalidOperationException or NAudio.MmException)
+        catch (Exception ex)
         {
             failure = ex.Message;
-            AppLog.Warn($"Signal finder: scan with SDR: {ex.Message}");
+            AppLog.Warn($"Signal finder: scan with SDR: {ex}");
         }
         finally
         {
@@ -202,7 +209,7 @@ public sealed partial class SignalFinderViewModel
             if (failure is not null)
             {
                 Status = $"Scanning stopped: {failure}";
-                if (_scanner == scanner) _ = EndSdrListeningAsync();
+                _ = StopIfCurrentAsync(ct);
             }
             else if (saved > 0)
                 Status = $"Scanning stopped. Saved {saved} recording{(saved == 1 ? "" : "s")} in {folder}.";

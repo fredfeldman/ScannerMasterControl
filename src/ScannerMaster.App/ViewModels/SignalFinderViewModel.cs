@@ -772,7 +772,9 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     private async Task StopListeningThenStartAsync()
     {
-        await EndSdrListeningAsync();
+        await _sdrGate.WaitAsync();
+        try { await EndSdrListeningAsync(); }
+        finally { _sdrGate.Release(); }
         Start();
     }
 

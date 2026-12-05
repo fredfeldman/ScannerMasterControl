@@ -180,21 +180,58 @@ public sealed class AppSettings
 
     private readonly object _saveLock = new();
 
+    /// <summary>Set by <see cref="Load"/> when settings.json couldn't be read: what happened, to show the user.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LoadProblem { get; private set; }
+
+    /// <summary>
+    /// Reads settings.json. A file that can't be read is renamed to settings.json.bad-&lt;time&gt; (never overwritten)
+    /// and the copy from the save before, settings.json.bak, is used instead; defaults only if neither can be read.
+    /// </summary>
     public static AppSettings Load()
     {
-        AppSettings s;
-        try
+        if (!File.Exists(FilePath))
         {
-            s = File.Exists(FilePath)
-                ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new AppSettings()
-                : new AppSettings();
+            var fresh = new AppSettings();
+            fresh.Migrate();
+            return fresh;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        var s = TryRead(FilePath, out var error);
+        string? problem = null;
+        if (s is null)
         {
-            s = new AppSettings();
+            var aside = ScannerMaster.Core.AtomicFile.SetAside(FilePath);
+            var backup = ScannerMaster.Core.AtomicFile.BackupPath(FilePath);
+            s = File.Exists(backup) ? TryRead(backup, out _) : null;
+            problem = $"settings.json couldn't be read ({error}). " +
+                      (s is not null ? "The settings from the save before it were used." : "Default settings were used.") +
+                      (aside is not null ? $" The unreadable file was kept as {Path.GetFileName(aside)}." : "");
+            ScannerMaster.Core.AppLog.Warn(problem);
+            s ??= new AppSettings();
         }
+        s.LoadProblem = problem;
         s.Migrate();
         return s;
+    }
+
+    private static AppSettings? TryRead(string path, out string? error)
+    {
+        error = null;
+        try
+        {
+            var text = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                error = "the file is empty";
+                return null;
+            }
+            return JsonSerializer.Deserialize<AppSettings>(text, Json) ?? throw new JsonException("the file holds null");
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
+        {
+            error = ex.Message;
+            return null;
+        }
     }
 
     private void Migrate()
@@ -232,8 +269,7 @@ public sealed class AppSettings
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+                ScannerMaster.Core.AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

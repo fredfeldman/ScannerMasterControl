@@ -143,7 +143,9 @@ public sealed class ScannerSession : IAsyncDisposable
     // ------------------------------------------------------------------ commands
 
     /// <summary>
-    /// Sends a command and returns its reply frame. Retries on timeout (<see cref="ScannerSessionOptions.QueryRetries"/>).
+    /// Sends a command and returns its reply frame. Retries on timeout (<see cref="ScannerSessionOptions.QueryRetries"/>)
+    /// only when sending it twice can't do anything twice (see <see cref="SafeToResend"/>): a key press is not resent,
+    /// since the first one may have been carried out with only its reply lost.
     /// Throws <see cref="ScannerNotConnectedException"/> when not connected and <see cref="TimeoutException"/> when unanswered.
     /// </summary>
     public async Task<UnidenFrame> QueryAsync(string command, CancellationToken ct = default)
@@ -161,9 +163,24 @@ public sealed class ScannerSession : IAsyncDisposable
                 throw new ScannerNotConnectedException($"{Endpoint}: connection lost during {command}: {ex.Message}");
             }
             if (reply is not null) return reply;
-            if (attempt >= _options.QueryRetries)
+            if (attempt >= _options.QueryRetries || !SafeToResend(command))
                 throw new TimeoutException($"{Endpoint}: no reply to {command} after {attempt + 1} attempt(s).");
         }
+    }
+
+    /// <summary>
+    /// Commands that do the same thing however often they are sent: reads (a command with no arguments, apart from
+    /// a few that act, like KEY or POF) and settings that set a value rather than toggle one.
+    /// </summary>
+    public static bool SafeToResend(string command)
+    {
+        var parts = command.Trim().ToUpperInvariant().Split(',');
+        return parts[0] switch
+        {
+            "KEY" or "POF" or "URC" or "HLD" or "AVD" or "JNT" or "JPM" or "MNU" => false,
+            "VOL" or "SQL" or "PSI" or "FQK" or "SQK" or "DQK" or "QSH" or "GLT" or "GSI" or "MDL" or "VER" or "STS" => true,
+            _ => parts.Length == 1,
+        };
     }
 
     /// <summary>Sends a command expecting a plain reply, and throws <see cref="ScannerCommandException"/> on ERR/NG.</summary>

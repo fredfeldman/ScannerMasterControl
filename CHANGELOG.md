@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **Settings and lists survive a crash or power cut.** settings.json and saved frequency lists are now written to a temporary file and swapped in, keeping the copy before as .bak. A file that can't be read is kept as .bad-<time>, and the copy before it is used, with a message saying so. Before, a damaged settings.json was silently replaced by default settings, losing every scanner profile.
+- Frequency list edits are saved a moment after each change, not only when you switch lists or close the app.
+- **Card restore no longer leaves a half-empty card.** The backup is unpacked beside the favorites folder first and the folders are swapped only once it has all unpacked. A damaged backup or a card pulled out part-way leaves the card as it was.
+- **Typing a frequency the grid can't read no longer blanks it.** The old frequency stays and the cell shows the error. A decimal comma (154,4300) is accepted.
+- **Recording errors no longer stop calls being logged.** A full disk, a removed drive or a protected folder ends that recording with a message. Listening, APRS decoding and the call log carry on.
+- **Key presses are no longer sent twice.** When a scanner was slow to answer, commands were resent, so a Hold press could cancel itself. Now only reads and settings that set a value are resent.
+- **A late reply is no longer taken as the answer to the next command.** After an unanswered command the app resyncs with the scanner before the next one. Before, replies could stay one behind, and the favorites browser could show the wrong system's departments.
+- **Listen and Scan with the SDR:**
+  - Changing the mode quickly twice can no longer leave a second, unstoppable player running.
+  - Any error now stops listening cleanly with a message. Before, some errors left it stuck on, and Stop then failed.
+- **hackrf_sweep, rtl_power, hackrf_transfer and rtl_sdr are now given time to let go of the SDR** before the next program opens it, so Listen after a sweep no longer fails with "device busy". A sweep program that fails part-way is now reported, instead of looking like a normal end.
+
 ## 1.26.0 (2026-12-04)
 
 ### Fixes

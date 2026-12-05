@@ -137,7 +137,7 @@
                         <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="170" />
                         <DataGridComboBoxColumn Header="Type" SelectedItemBinding="{Binding Kind}" Width="120"
                                                 ItemsSource="{StaticResource Kinds}" />
-                        <DataGridTextColumn Header="Frequency (MHz)" Binding="{Binding FrequencyMHz, UpdateSourceTrigger=LostFocus}" Width="125" />
+                        <DataGridTextColumn Header="Frequency (MHz)" Binding="{Binding FrequencyMHz, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}" Width="125" />
                         <DataGridTextColumn Header="TGID" Binding="{Binding Tgid}" Width="80" />
                         <DataGridComboBoxColumn Header="Mod" SelectedItemBinding="{Binding Modulation}" Width="85"
                                                 ItemsSource="{StaticResource Modulations}" />

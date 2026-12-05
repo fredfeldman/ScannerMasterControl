@@ -42,6 +42,12 @@ public sealed partial class SignalFinderViewModel
 
     private CancellationTokenSource? _sdrCts;
     private Task? _sdrTask;
+
+    /// <summary>
+    /// Starting and stopping listening or scanning take turns, so a second start (a quick change of mode or signal)
+    /// waits until the first has finished starting, rather than leaving two loops on the SDR.
+    /// </summary>
+    private readonly SemaphoreSlim _sdrGate = new(1, 1);
     private volatile float _sdrSquelch = 6;
     private volatile float _sdrGain = 0.7f;
     private volatile bool _sdrRecording;
@@ -93,7 +99,9 @@ public sealed partial class SignalFinderViewModel
     private async Task StopSdrListeningAsync()
     {
         var before = Status;
-        await EndSdrListeningAsync();
+        await _sdrGate.WaitAsync();
+        try { await EndSdrListeningAsync(); }
+        finally { _sdrGate.Release(); }
         // Keep the note of what was saved, if there was one.
         if (Status == before) Status = "Stopped listening.";
     }
@@ -115,6 +123,24 @@ public sealed partial class SignalFinderViewModel
     private static string ModeName(ListenMode mode) => mode switch { ListenMode.Am => "AM", ListenMode.WideFm => "Wide FM", _ => "FM" };
 
     private async Task ListenWithSdrAsync(CandidateRow row)
+    {
+        await _sdrGate.WaitAsync();
+        try { await StartListeningAsync(row); }
+        finally { _sdrGate.Release(); }
+    }
+
+    /// <summary>Stops the listening or scanning that <paramref name="ct"/> belongs to, if it is still the one running.</summary>
+    private async Task StopIfCurrentAsync(CancellationToken ct)
+    {
+        await _sdrGate.WaitAsync();
+        try
+        {
+            if (_sdrCts is { } cts && cts.Token == ct) await EndSdrListeningAsync();
+        }
+        finally { _sdrGate.Release(); }
+    }
+
+    private async Task StartListeningAsync(CandidateRow row)
     {
         await EndSdrListeningAsync(resume: false);
         IIqSource iq;
@@ -201,10 +227,11 @@ public sealed partial class SignalFinderViewModel
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is IOException or FileNotFoundException or ArgumentException or InvalidOperationException or NAudio.MmException)
+        catch (Exception ex)
         {
+            // Anything at all (a protected recording folder, a sound card gone): stop cleanly and say why.
             failure = ex.Message;
-            AppLog.Warn($"Signal finder: listen with SDR: {ex.Message}");
+            AppLog.Warn($"Signal finder: listen with SDR: {ex}");
         }
         finally
         {
@@ -218,7 +245,7 @@ public sealed partial class SignalFinderViewModel
             if (failure is not null)
             {
                 Status = $"Listening stopped: {failure}";
-                if (SdrRow == row) _ = EndSdrListeningAsync();
+                _ = StopIfCurrentAsync(ct);
             }
             else if (saved.Count > 0)
                 Status = $"Saved {saved.Count} recording{(saved.Count == 1 ? "" : "s")} of {row.Frequency} MHz in {folder}.";
@@ -235,7 +262,9 @@ public sealed partial class SignalFinderViewModel
         cts?.Cancel();
         if (task is not null)
         {
-            try { await task; } catch (OperationCanceledException) { }
+            try { await task; }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { AppLog.Warn($"Signal finder: SDR loop ended with {ex}"); }
         }
         cts?.Dispose();
         EndScanning();

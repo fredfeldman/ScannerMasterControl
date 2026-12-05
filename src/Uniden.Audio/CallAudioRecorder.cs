@@ -49,7 +49,15 @@ public sealed class CallAudioRecorder : IDisposable
 
             _writer = new WaveFileWriter(path, _source.Format);
             _path = path;
-            WritePreRoll(_preRollFill);
+            try
+            {
+                WritePreRoll(_preRollFill);
+            }
+            catch
+            {
+                CloseWriter();
+                throw;
+            }
             return path;
         }
     }
@@ -76,7 +84,15 @@ public sealed class CallAudioRecorder : IDisposable
         {
             if (_writer is null || !_paused) return false;
             _paused = false;
-            WritePreRoll((int)Math.Min(_preRollFill, _bytesSincePause));
+            try
+            {
+                WritePreRoll((int)Math.Min(_preRollFill, _bytesSincePause));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Fail(ex);
+                return false;
+            }
             return true;
         }
     }
@@ -113,7 +129,12 @@ public sealed class CallAudioRecorder : IDisposable
     {
         lock (_lock)
         {
-            if (_writer is not null && !_paused) _writer.Write(pcm.Span);
+            if (_writer is not null && !_paused)
+            {
+                // A full disk or a removed drive ends this recording, not the audio (listening, APRS) or the call log.
+                try { _writer.Write(pcm.Span); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Fail(ex); }
+            }
             else if (_paused) _bytesSincePause += pcm.Length;
             AppendPreRoll(pcm.Span);
         }
@@ -136,9 +157,20 @@ public sealed class CallAudioRecorder : IDisposable
         _preRollFill = Math.Min(_preRoll.Length, _preRollFill + data.Length);
     }
 
+    /// <summary>Raised (on the audio thread) when writing a recording fails; that recording ends.</summary>
+    public event Action<Exception>? Failed;
+
+    private void Fail(Exception ex)
+    {
+        CloseWriter();
+        try { Failed?.Invoke(ex); } catch { /* a status message must not stop the audio */ }
+    }
+
     private void CloseWriter()
     {
-        _writer?.Dispose();
+        // Finishing the file writes its header; if the drive has gone, the recording is lost but nothing else is.
+        try { _writer?.Dispose(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException) { }
         _writer = null;
         _path = null;
         _paused = false;

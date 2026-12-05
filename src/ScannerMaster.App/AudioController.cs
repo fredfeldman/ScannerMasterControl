@@ -64,7 +64,7 @@ public sealed class AudioController : IAsyncDisposable
         _record = on;
         if (_folder != folder) { _folder = folder; DetachRecorder(); }
         if (_source is null) return;
-        if (on && _recorder is null) _recorder = new CallAudioRecorder(_source, _folder);
+        if (on && _recorder is null) _recorder = NewRecorder(_source);
         if (!on) DetachRecorder();
     }
 
@@ -84,18 +84,33 @@ public sealed class AudioController : IAsyncDisposable
         if (!on) { _aprs?.Dispose(); _aprs = null; }
     }
 
+    private CallAudioRecorder NewRecorder(IAudioSource source)
+    {
+        var recorder = new CallAudioRecorder(source, _folder);
+        recorder.Failed += ex => StatusChanged?.Invoke($"Recording failed: {ex.Message}");
+        return recorder;
+    }
+
     /// <summary>Opens a recording for <paramref name="call"/>; returns its path or null when not recording.</summary>
     public string? BeginCall(CallRecord call)
     {
         try { return _recorder?.Begin(call); }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             StatusChanged?.Invoke($"Recording failed: {ex.Message}");
             return null;
         }
     }
 
-    public string? EndCall() => _recorder?.End();
+    public string? EndCall()
+    {
+        try { return _recorder?.End(); }
+        catch (Exception ex)
+        {
+            StatusChanged?.Invoke($"Recording failed: {ex.Message}");
+            return null;
+        }
+    }
 
     /// <summary>Between the transmissions of a sticky line: keeps the recording open without writing the gap.</summary>
     public string? PauseCall() => _recorder?.Pause();
@@ -138,7 +153,7 @@ public sealed class AudioController : IAsyncDisposable
     private void Attach(IAudioSource source)
     {
         _source = source;
-        if (_record) _recorder = new CallAudioRecorder(source, _folder);
+        if (_record) _recorder = NewRecorder(source);
         if (_listen) _monitor = TryCreateMonitor(source);
         if (_decodeAprs) _aprs = TryCreateAprs(source);
     }

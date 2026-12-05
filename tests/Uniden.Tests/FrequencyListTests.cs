@@ -85,6 +85,7 @@ public class FrequencyListTests
     }
 }
 
+[Collection("Card backups")] // both make safety backups in the same folder
 public sealed class ScannerCardTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "smc-card-" + Guid.NewGuid().ToString("N"));

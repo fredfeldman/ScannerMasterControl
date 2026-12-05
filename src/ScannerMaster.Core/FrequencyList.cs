@@ -57,7 +57,10 @@ public sealed class FrequencyEntry
     public string FrequencyMHz
     {
         get => FrequencyHz is { } hz ? (hz / 1_000_000m).ToString("0.0000##", CultureInfo.InvariantCulture) : "";
-        set => FrequencyHz = FrequencyList.ParseMHz(value);
+        // Blank clears the frequency; anything else that isn't a frequency keeps the old one, and the grid shows the error.
+        set => FrequencyHz = string.IsNullOrWhiteSpace(value)
+            ? null
+            : FrequencyList.ParseMHz(value) ?? throw new FormatException($"'{value.Trim()}' isn't a frequency. Type it in MHz, for example 154.4300.");
     }
 
     public FrequencyEntry Clone() => (FrequencyEntry)MemberwiseClone();
@@ -92,7 +95,7 @@ public sealed class FrequencyList
     public void SaveJson(string path)
     {
         Modified = DateTimeOffset.Now;
-        File.WriteAllText(path, JsonSerializer.Serialize(this, Json), new UTF8Encoding(false));
+        AtomicFile.WriteAllText(path, JsonSerializer.Serialize(this, Json));
     }
 
     public static FrequencyList LoadJson(string path)
@@ -287,6 +290,8 @@ public sealed class FrequencyList
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
         var t = s.Trim().Replace("MHz", "", StringComparison.OrdinalIgnoreCase).Trim();
+        // A decimal comma (154,43 as typed or saved in much of Europe), but not a thousands separator (154,430,000).
+        if (!t.Contains('.') && t.Count(c => c == ',') == 1) t = t.Replace(',', '.');
         if (!decimal.TryParse(t, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var v) || v <= 0) return null;
         // Bare integers that are clearly Hz or kHz.
         var hz = v switch

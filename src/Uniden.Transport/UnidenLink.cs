@@ -24,6 +24,16 @@ public sealed class UnidenLink : IAsyncDisposable
     private Task? _staleLoop;
     private PendingQuery? _pending;
 
+    /// <summary>
+    /// The command of a query that went unanswered, or null. Its reply may still come, and would be taken as the
+    /// answer to the next query of the same command (or, as a bare ERR, of any command), leaving every reply one
+    /// behind. So before the next query the link resyncs: see <see cref="ResyncAsync"/>.
+    /// </summary>
+    private string? _resyncAfter;
+
+    /// <summary>How long a resync waits for its marker reply.</summary>
+    public TimeSpan ResyncTimeout { get; set; } = TimeSpan.FromMilliseconds(1500);
+
     public UnidenLink(ITransport transport) => _transport = transport;
 
     public string Description => _transport.Description;
@@ -79,6 +89,7 @@ public sealed class UnidenLink : IAsyncDisposable
         try
         {
             if (IsClosed) throw new IOException($"{Description}: connection closed.");
+            if (_resyncAfter is { } late) await ResyncAsync(late, ct).ConfigureAwait(false);
             var expected = UnidenFramer.CommandOf(command) ?? command.ToUpperInvariant();
             var pending = new PendingQuery(expected);
             Volatile.Write(ref _pending, pending);
@@ -92,6 +103,7 @@ public sealed class UnidenLink : IAsyncDisposable
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
+                _resyncAfter = expected;
                 return null;
             }
             finally
@@ -119,6 +131,7 @@ public sealed class UnidenLink : IAsyncDisposable
         try
         {
             if (IsClosed) throw new IOException($"{Description}: connection closed.");
+            if (_resyncAfter is { } late) await ResyncAsync(late, ct).ConfigureAwait(false);
             var expected = UnidenFramer.CommandOf(command) ?? command.ToUpperInvariant();
             var pending = new PendingQuery(expected, multi: true);
             Volatile.Write(ref _pending, pending);
@@ -137,6 +150,8 @@ public sealed class UnidenLink : IAsyncDisposable
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
+                        // More pages (or the whole answer) may still come after this.
+                        _resyncAfter = expected;
                         if (pages.Count == 0) return pages;
                         throw new TimeoutException($"{Description}: {command} stopped after {pages.Count} page(s).");
                     }
@@ -166,6 +181,40 @@ public sealed class UnidenLink : IAsyncDisposable
         finally
         {
             _queryGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// After an unanswered query: sends a marker command (MDL, or VER if MDL was the one unanswered) and drops every
+    /// reply until the marker's own answer arrives. The scanner answers in order, so anything late has come by then.
+    /// Late replies dropped here go to <see cref="Unsolicited"/> like any other unasked-for frame (bare ERR/NG are
+    /// dropped). If the marker isn't answered either, the next query tries again. Called holding the query gate.
+    /// </summary>
+    private async Task ResyncAsync(string late, CancellationToken ct)
+    {
+        var marker = late == "MDL" ? "VER" : "MDL";
+        var pending = new PendingQuery(marker, multi: true, only: true);
+        Volatile.Write(ref _pending, pending);
+        try
+        {
+            await SendAsync(marker, ct).ConfigureAwait(false);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(ResyncTimeout);
+            while (true)
+            {
+                var frame = await pending.Frames!.Reader.ReadAsync(timeoutCts.Token).ConfigureAwait(false);
+                if (frame.Command == marker)
+                {
+                    _resyncAfter = null;
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        catch (ChannelClosedException) { }
+        finally
+        {
+            Interlocked.CompareExchange(ref _pending, null, pending);
         }
     }
 
@@ -218,6 +267,12 @@ public sealed class UnidenLink : IAsyncDisposable
     {
         FrameReceived?.Invoke(frame);
         var pending = Volatile.Read(ref _pending);
+        if (pending is { OnlyCommand: true } && !IsPush(frame) && frame.Command != pending.Command)
+        {
+            // Resyncing: everything before the marker's answer is late. Bare ERR/NG answer nothing now.
+            if (frame.Text is not ("ERR" or "NG")) _unsolicited.Writer.TryWrite(frame);
+            return;
+        }
         if (pending is not null &&
             !IsPush(frame) &&
             (frame.Command == pending.Command || frame.Text is "ERR" or "NG"))
@@ -245,9 +300,12 @@ public sealed class UnidenLink : IAsyncDisposable
         _queryGate.Dispose();
     }
 
-    private sealed class PendingQuery(string command, bool multi = false)
+    private sealed class PendingQuery(string command, bool multi = false, bool only = false)
     {
         public string Command { get; } = command;
+
+        /// <summary>A resync marker: only a frame with this command counts; others are late replies.</summary>
+        public bool OnlyCommand { get; } = only;
         public TaskCompletionSource<UnidenFrame> Tcs { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
