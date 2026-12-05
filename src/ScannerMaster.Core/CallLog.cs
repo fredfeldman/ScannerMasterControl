@@ -123,6 +123,20 @@ public sealed class CallLog : IDisposable
         }
     }
 
+    /// <summary>Moves a scanner's calls to its new name (the log keys calls by scanner name); returns how many moved.</summary>
+    public int RenameScanner(string from, string to)
+    {
+        if (string.Equals(from, to, StringComparison.Ordinal)) return 0;
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "UPDATE calls SET scanner = $to WHERE scanner = $from";
+            cmd.Parameters.AddWithValue("$from", from);
+            cmd.Parameters.AddWithValue("$to", to);
+            return cmd.ExecuteNonQuery();
+        }
+    }
+
     public int Count(string? scanner = null)
     {
         lock (_lock)

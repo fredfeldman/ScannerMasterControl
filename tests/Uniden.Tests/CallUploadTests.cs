@@ -169,6 +169,14 @@ public class CallUploadTests : IDisposable
         Assert.False((t with { Enabled = false }).Wants(Call(1000)));
         Assert.True(new UploadTarget(UploadKind.RdioScanner, true, "http://x", "k", "1").Wants(Call(5)));
 
+        // A list that was filled in but can't be read sends nothing, and says why.
+        var words = new UploadTarget(UploadKind.RdioScanner, true, "http://x", "k", "1", Talkgroups: "Fire dispatch");
+        Assert.False(words.Wants(Call(1000)));
+        Assert.Contains("Fire", words.Problem());
+        Assert.False((t with { Talkgroups = "1000, TG1200" }).Wants(Call(1000)));
+        Assert.NotNull((t with { Talkgroups = "1000, TG1200" }).Problem());
+        Assert.Null(t.Problem());
+
         Assert.Null(UploadCall.From("s", _wav, DateTimeOffset.Now, null, "Sys", null, null, null, 0));    // conventional
         Assert.Null(UploadCall.From("s", null, DateTimeOffset.Now, null, "Sys", "1234", null, null, 0));   // not recorded
         Assert.Equal(1234, UploadCall.From("s", _wav, DateTimeOffset.Now, null, "Sys", " 01234", null, "x", 0)!.Talkgroup);

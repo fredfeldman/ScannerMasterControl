@@ -128,9 +128,13 @@
                 <TextBlock DockPanel.Dock="Top" Text="{Binding SelectedList.List.Source}" Opacity="0.6" Margin="0,0,0,6" />
 
                 <DataGrid x:Name="EntryGrid" ItemsSource="{Binding Entries}" AutoGenerateColumns="False" CanUserAddRows="False"
+                          CanUserDeleteRows="False" AutomationProperties.Name="Channels in the list"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Extended"
                           Background="Transparent" RowBackground="Transparent" BorderThickness="0"
                           CellEditEnding="OnCellEditEnding">
+                    <DataGrid.InputBindings>
+                        <KeyBinding Key="Delete" Command="{Binding RemoveEntriesCommand}" CommandParameter="{Binding SelectedItems, ElementName=EntryGrid}" />
+                    </DataGrid.InputBindings>
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="System" Binding="{Binding System}" Width="160" />
                         <DataGridTextColumn Header="Department" Binding="{Binding Department}" Width="160" />

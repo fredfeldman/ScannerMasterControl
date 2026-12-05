@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -219,15 +220,21 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         SelectedTab = AddTab(settings);
     }
 
-    [RelayCommand]
+    private bool CanRemoveScanner(ScannerViewModel? scanner) => Scanners.Count > 1;
+
+    [RelayCommand(CanExecute = nameof(CanRemoveScanner))]
     private async Task RemoveScannerAsync(ScannerViewModel? scanner)
     {
         if (scanner is null || Scanners.Count <= 1) return;
+        if (MessageBox.Show($"Remove {scanner.Name}?\n\nIt is disconnected and its connection, audio and recording settings are " +
+                "forgotten. Its logged calls and recordings are kept.", "Remove scanner",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         await scanner.DisposeAsync();
         Scanners.Remove(scanner);
         Tabs.Remove(scanner);
         _app.Scanners.Remove(scanner.Settings);
         _app.Save();
+        RemoveScannerCommand.NotifyCanExecuteChanged();
         SelectedTab = Overview;
     }
 

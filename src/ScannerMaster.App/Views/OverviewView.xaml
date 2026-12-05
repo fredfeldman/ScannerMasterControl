@@ -18,7 +18,7 @@
                 <Image Source="{Binding QrCode}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
             </Border>
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel Orientation="Horizontal">
                     <TextBlock Text="Web remote access" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <CheckBox Content="On" IsChecked="{Binding Enabled}" Margin="16,0,0,0" MinWidth="0" VerticalAlignment="Center"
                               ToolTip="Serve the remote control page to phones, tablets and PCs on this network" />
@@ -36,7 +36,7 @@
                             ToolTip="Make a listen-only code (signs out browsers using the old one)" />
                     <Button Content="Clear" Command="{Binding ClearListenCodeCommand}" Margin="6,0,0,0"
                             ToolTip="Turn off the listen-only code" />
-                </StackPanel>
+                </WrapPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding Url}" FontFamily="{StaticResource LcdFont}" FontSize="16" VerticalAlignment="Center" />
                     <Button Content="Copy" Command="{Binding CopyLinkCommand}" Margin="10,0,0,0" />
@@ -83,11 +83,14 @@
             <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Opacity="0.7" Margin="0,0,12,0" VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis" MaxWidth="500" ToolTip="{Binding Status}" />
             <TextBlock Text="Scanners" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <TextBlock Text="Click a scanner to open its tab." Opacity="0.6" Margin="12,0,0,0" VerticalAlignment="Center" />
+            <TextBlock Text="Click a scanner to open its tab." Opacity="0.6" Margin="12,0,0,0" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" ToolTip="Click a scanner to open its tab." />
         </DockPanel>
 
         <!-- One live tile per scanner -->
-        <ItemsControl Grid.Row="1" ItemsSource="{Binding Scanners}">
+        <!-- With many scanners the tiles scroll, so the call list below keeps its room. -->
+        <ScrollViewer Grid.Row="1" MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Scanners}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <WrapPanel />
@@ -150,9 +153,11 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
+        </ScrollViewer>
 
         <DockPanel Grid.Row="2" Margin="0,8,0,6">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" DataContext="{Binding Cleanup}" VerticalAlignment="Center">
+            <TextBlock DockPanel.Dock="Left" Text="All calls" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <WrapPanel Orientation="Horizontal" DataContext="{Binding Cleanup}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="16,0,0,0">
                 <TextBlock Text="Delete recordings older than" VerticalAlignment="Center" Opacity="0.8" />
                 <TextBox Width="44" Margin="6,0" Text="{Binding MaxDays, UpdateSourceTrigger=LostFocus}"
                          AutomationProperties.Name="Delete recordings older than this many days" ToolTip="0 keeps recordings however old they are" />
@@ -164,8 +169,7 @@
                         ToolTip="Only .wav files in the app's dated folders are deleted, never anything else in the recording folder" />
                 <TextBlock Text="{Binding Status}" Opacity="0.65" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
                            TextTrimming="CharacterEllipsis" MaxWidth="320" ToolTip="{Binding Status}" />
-            </StackPanel>
-            <TextBlock Text="All calls" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </WrapPanel>
         </DockPanel>
 
         <DataGrid Grid.Row="3" ItemsSource="{Binding Calls}" AutoGenerateColumns="False" IsReadOnly="True"

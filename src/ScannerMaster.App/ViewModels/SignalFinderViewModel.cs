@@ -718,9 +718,35 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     private bool CanStart() => !IsRunning && !IsRepeating && !IsSdrListening;
 
+    /// <summary>Set by the view: the first box whose text isn't a valid value, or null.</summary>
+    public Func<string?>? FindInputError { get; set; }
+
+    private static readonly HashSet<string> SavedFields =
+        [nameof(Source), nameof(StartMHz), nameof(StopMHz), nameof(BinKHz), nameof(LnaDb), nameof(VgaDb), nameof(Amp), nameof(ToolsFolder), nameof(CsvFile), nameof(Device)];
+    private DispatcherTimer? _saveSoon;
+
+    /// <summary>The source, range, bin and gains are saved a moment after they change, not only on Start.</summary>
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is null || !SavedFields.Contains(e.PropertyName) || _refresh is null || !_refresh.Dispatcher.CheckAccess()) return;
+        _saveSoon ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            _saveSoon!.Stop();
+            SaveSettings();
+        }, _refresh.Dispatcher);
+        _saveSoon.Stop();
+        _saveSoon.Start();
+    }
+
     [RelayCommand(CanExecute = nameof(CanStart))]
     private void Start()
     {
+        if (FindInputError?.Invoke() is { } inputError)
+        {
+            Status = inputError;
+            return;
+        }
         if (IsSdrListening)
         {
             // A repeat run is due: the sweep needs the SDR, so listening stops first.
@@ -750,15 +776,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         SaveRows(null);
         Reviewing = null;
         _sweepId = null;
-        try
-        {
-            _sweepId = Store?.BeginSweep(DateTime.Now, source.Name, sweep, BandPlan.Name);
-        }
-        catch (Microsoft.Data.Sqlite.SqliteException ex)
-        {
-            AppLog.Warn($"Signal finder: can't save the sweep: {ex.Message}");
-        }
-        _saveTick = 0;
+        _running = (source.Name, sweep);
+        BeginSavedSweep();
 
         var finder = new SignalFinder(sweep, new FinderSettings((float)ThresholdDb), BandPlan) { IsKnown = IsKnown, IsIgnored = IsIgnored };
         Finder = finder;
@@ -957,6 +976,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     [RelayCommand(CanExecute = nameof(CanStart))]
     private void Repeat()
     {
+        if (FindInputError?.Invoke() is { } inputError)
+        {
+            Status = inputError;
+            return;
+        }
         if (!TryBuildSchedule(out var schedule, out var error) || !TryBuildSweep(out _, out error))
         {
             Status = error;
@@ -1234,7 +1258,33 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     private SignalStore? _store;
     private bool _storeFailed;
     private long? _sweepId;   // the sweep the rows in the grid belong to
+    private (string Source, SweepSettings Range)? _running;   // what the running sweep is, to start a new saved one on Clear
+
+    /// <summary>Starts a new sweep in the store for what is running now; the grid's rows are saved to it from here on.</summary>
+    private void BeginSavedSweep()
+    {
+        _sweepId = null;
+        _saveTick = 0;
+        if (_running is not { } run) return;
+        try
+        {
+            _sweepId = Store?.BeginSweep(DateTime.Now, run.Source, run.Range, BandPlan.Name);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            StoreProblem("save the sweep", ex);
+        }
+    }
     private int _saveTick;
+
+    /// <summary>Why sweeps can't be saved (signals.db), shown as a banner; empty when all is well.</summary>
+    [ObservableProperty] private string _storeWarning = "";
+
+    private void StoreProblem(string what, Exception ex)
+    {
+        AppLog.Warn($"Signal finder: can't {what}: {ex.Message}");
+        StoreWarning = $"Can't {what} ({ex.Message}). Saved sweeps, Compare and Repeat won't work until this is fixed; signals are still found and shown.";
+    }
 
     private SignalStore? Store
     {
@@ -1248,7 +1298,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
             {
                 _storeFailed = true;
-                AppLog.Warn($"Signal finder: can't open {AppPaths.SignalsFile}: {ex.Message}");
+                StoreProblem($"open {AppPaths.SignalsFile}", ex);
             }
             return _store;
         }
@@ -1273,7 +1323,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
-            AppLog.Warn($"Signal finder: can't list saved sweeps: {ex.Message}");
+            StoreProblem("list saved sweeps", ex);
             return;
         }
         SavedSweeps.Clear();
@@ -1414,7 +1464,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
-            AppLog.Warn($"Signal finder: can't save signals: {ex.Message}");
+            StoreProblem("save signals", ex);
         }
     }
 
@@ -1527,7 +1577,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         HasClassified = _all.Any(r => r.Classified.Length > 0);
         var rows = Comparing is null ? _all : _all.Concat(_ghosts).OrderBy(r => r.ChannelHz).ToList();
         // Signals from this sweep whose peak isn't the threshold above the floor are hidden (not "gone" ones from a comparison).
-        bool Strong(CandidateRow r) => _ghosts.Contains(r) || r.Info.SnrDb <= 0 || r.Info.SnrDb >= ThresholdDb;
+        var ghosts = _ghosts.Count == 0 ? null : _ghosts.ToHashSet();   // sets: this runs every second over thousands of rows
+        bool Strong(CandidateRow r) => ghosts?.Contains(r) == true || r.Info.SnrDb <= 0 || r.Info.SnrDb >= ThresholdDb;
         BelowThreshold = rows.Count(r => !Strong(r));
         var wanted = rows.Where(r => Strong(r)
                                   && (!NewOnly || r.Info.Status == CandidateStatus.New)
@@ -1535,8 +1586,9 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
                                   && (!ChangesOnly || Comparing is null || r.Change.Length > 0)
                                   && Wanted(r)).ToList();
         // Update in place so the selection and scroll position survive.
+        var keep = wanted.ToHashSet();
         for (var i = Candidates.Count - 1; i >= 0; i--)
-            if (!wanted.Contains(Candidates[i])) Candidates.RemoveAt(i);
+            if (!keep.Contains(Candidates[i])) Candidates.RemoveAt(i);
         for (var i = 0; i < wanted.Count; i++)
         {
             if (i < Candidates.Count && Candidates[i] == wanted[i]) continue;
@@ -1620,12 +1672,20 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             Status = "Closed the saved sweep (it's still under Saved sweeps).";
             return;
         }
-        // A finished sweep was saved when it ended; clearing it here leaves the saved copy alone.
-        if (!IsRunning) _sweepId = null;
+        // A finished sweep was saved when it ended; clearing it here leaves the saved copy alone. A running one is
+        // saved as it stands (names, tones, lookups and all) and what is found from now on goes to a new saved sweep.
+        if (IsRunning)
+        {
+            FinishSweep();
+            BeginSavedSweep();
+        }
+        else _sweepId = null;
         Finder.ClearCandidates();
         _all.Clear();
         Candidates.Clear();
-        Status = IsRunning ? "Found signals cleared; the sweep carries on." : "Found signals cleared (the sweep is still under Saved sweeps).";
+        Status = IsRunning
+            ? "Found signals cleared; what was found so far is under Saved sweeps, and the sweep carries on."
+            : "Found signals cleared (the sweep is still under Saved sweeps).";
     }
 
     [RelayCommand]
@@ -2038,6 +2098,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     public void Dispose()
     {
+        if (_saveSoon is { IsEnabled: true } pending)
+        {
+            pending.Stop();
+            SaveSettings();
+        }
         SaveRows(IsRunning ? DateTime.Now : null);
         _store?.Dispose();
         foreach (var s in _watched) s.CallLogged -= OnCallLogged;

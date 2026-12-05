@@ -12,14 +12,20 @@
     <!-- ============================================================ connection bar -->
     <Border DockPanel.Dock="Top" Padding="10,8" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
-        <DockPanel LastChildFill="False">
-            <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanEditConnection}">
+        <!-- Wraps onto a second line when the window is narrow (small screens, 150% scaling), rather than clipping. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <WrapPanel Grid.Column="0" Orientation="Horizontal">
+            <WrapPanel Orientation="Horizontal" IsEnabled="{Binding CanEditConnection}" Margin="0,0,0,4">
                 <TextBox Width="120" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" Margin="0,0,14,0" FontWeight="SemiBold"
                          ToolTip="Scanner name: tab title, and stored with each logged call" />
                 <TextBlock Text="{Binding SimulatorText}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="Orange" Margin="0,0,14,0"
                            Visibility="{Binding IsSimulated, Converter={StaticResource BoolToVis}}"
                            ToolTip="A made-up scanner inside the app, for trying features without hardware. Its systems, calls, lists and audio are invented." />
-                <StackPanel Orientation="Horizontal" Visibility="{Binding IsSimulated, Converter={StaticResource InverseBoolToVis}}">
+                <WrapPanel Orientation="Horizontal" Visibility="{Binding IsSimulated, Converter={StaticResource InverseBoolToVis}}">
                 <ComboBox Width="190" ItemsSource="{Binding Families}" SelectedItem="{Binding SelectedFamily}" DisplayMemberPath="Name" Margin="0,0,12,0"
                           AutomationProperties.Name="Scanner type"
                           ToolTip="{Binding SelectedFamily.Models, StringFormat=Remote-control protocol. Covers: {0}}" />
@@ -50,10 +56,10 @@
                 <Button Content="Find" Command="{Binding FindScannerCommand}" Margin="4,0,0,0"
                         ToolTip="Search the local network for SDS200s" />
                 </StackPanel>
-                </StackPanel>
-            </StackPanel>
+                </WrapPanel>
+            </WrapPanel>
 
-            <Button Content="Connect" Command="{Binding ConnectCommand}" Margin="14,0,0,0" MinWidth="90"
+            <Button Content="Connect" Command="{Binding ConnectCommand}" Margin="14,0,0,4" MinWidth="90"
                     Style="{StaticResource AccentButtonStyle}" />
             <Button Content="Disconnect" Command="{Binding DisconnectCommand}" Margin="6,0,0,0" MinWidth="90" />
             <ToggleButton IsChecked="{Binding ShowOptions}" Margin="14,0,0,0" AutomationProperties.Name="Options"
@@ -66,7 +72,9 @@
             <TextBlock Text="{Binding OptionsSummary}" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.7"
                        ToolTip="Options switched on for this scanner" />
 
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            </WrapPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,6,0,0">
                 <Ellipse Width="10" Height="10" Margin="0,0,6,0">
                     <Ellipse.Style>
                         <Style TargetType="Ellipse">
@@ -86,9 +94,10 @@
                     </Ellipse.Style>
                 </Ellipse>
                 <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" />
-                <TextBlock Text="{Binding IdentityText}" Margin="10,0,0,0" Opacity="0.75" />
+                <TextBlock Text="{Binding IdentityText}" Margin="10,0,0,0" Opacity="0.75" TextTrimming="CharacterEllipsis" MaxWidth="260"
+                           ToolTip="{Binding IdentityText}" />
             </StackPanel>
-        </DockPanel>
+        </Grid>
     </Border>
 
     <!-- ============================================================ audio bar -->
@@ -306,24 +315,27 @@
 
                 <!-- Keys -->
                 <StackPanel IsEnabled="{Binding IsConnected}">
-                    <TextBlock Style="{StaticResource SectionHeader}" Text="KEYS  (click = press, right-click = long press)" />
+                    <TextBlock Style="{StaticResource SectionHeader}" Text="KEYS  (click or Enter = press; right-click or Shift+Enter = long press)" />
                     <UniformGrid Columns="3">
                         <Button Style="{StaticResource KeyButton}" Content="System" ToolTip="System key: press to hold/release system"
                                 Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.System}">
                             <Button.InputBindings>
                                 <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.System}" />
+                                <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.System}" />
                             </Button.InputBindings>
                         </Button>
                         <Button Style="{StaticResource KeyButton}" Content="Department" ToolTip="Department key: press to hold/release department"
                                 Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Department}">
                             <Button.InputBindings>
                                 <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Department}" />
+                                <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Department}" />
                             </Button.InputBindings>
                         </Button>
                         <Button Style="{StaticResource KeyButton}" Content="Channel" ToolTip="Channel key: press to hold/release channel"
                                 Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Channel}">
                             <Button.InputBindings>
                                 <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Channel}" />
+                                <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Channel}" />
                             </Button.InputBindings>
                         </Button>
                     </UniformGrid>
@@ -331,21 +343,25 @@
                         <Button Style="{StaticResource KeyButton}" Content="Menu" Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Menu}">
                             <Button.InputBindings>
                                 <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Menu}" />
+                                <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Menu}" />
                             </Button.InputBindings>
                         </Button>
                         <Button Style="{StaticResource KeyButton}" Content="Func" Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Function}">
                             <Button.InputBindings>
                                 <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Function}" />
+                                <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Function}" />
                             </Button.InputBindings>
                         </Button>
                         <Button Style="{StaticResource KeyButton}" Content="Avoid" Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Avoid}">
                             <Button.InputBindings>
                                 <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Avoid}" />
+                                <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Avoid}" />
                             </Button.InputBindings>
                         </Button>
                         <Button Style="{StaticResource KeyButton}" Content="Replay" Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Replay}">
                             <Button.InputBindings>
                                 <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Replay}" />
+                                <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.Replay}" />
                             </Button.InputBindings>
                         </Button>
                     </UniformGrid>
@@ -360,15 +376,16 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource SectionHeader}" Text="KNOB" />
                             <UniformGrid Columns="3">
-                                <Button Style="{StaticResource KeyButton}" Content="⟲" FontSize="18" ToolTip="Turn left"
+                                <Button Style="{StaticResource KeyButton}" Content="⟲" FontSize="18" ToolTip="Turn left" AutomationProperties.Name="Knob left"
                                         Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.KnobLeft}" />
-                                <Button Style="{StaticResource KeyButton}" Content="Push" ToolTip="Push knob (right-click: long push)"
+                                <Button Style="{StaticResource KeyButton}" Content="Push" ToolTip="Push knob (right-click or Shift+Enter: long push)"
                                         Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.KnobPush}">
                                     <Button.InputBindings>
                                         <MouseBinding MouseAction="RightClick" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.KnobPush}" />
+                                        <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding LongKeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.KnobPush}" />
                                     </Button.InputBindings>
                                 </Button>
-                                <Button Style="{StaticResource KeyButton}" Content="⟳" FontSize="18" ToolTip="Turn right"
+                                <Button Style="{StaticResource KeyButton}" Content="⟳" FontSize="18" ToolTip="Turn right" AutomationProperties.Name="Knob right"
                                         Command="{Binding KeyCommand}" CommandParameter="{x:Static keys:ScannerKeys.KnobRight}" />
                             </UniformGrid>
                         </StackPanel>
@@ -402,7 +419,9 @@
                     <DockPanel DockPanel.Dock="Top" Margin="0,4">
                         <Button DockPanel.Dock="Right" Content="Export CSV…" Command="{Binding ExportCallsCommand}" Margin="8,0,0,0"
                                 ToolTip="Export every call matching the filter" />
+                        <TextBlock Text="Filter" VerticalAlignment="Center" Margin="0,0,6,0" Opacity="0.8" />
                         <TextBox Width="260" Text="{Binding CallFilter, UpdateSourceTrigger=PropertyChanged, Delay=400}"
+                                 AutomationProperties.Name="Filter the call log"
                                  ToolTip="Filter by channel, department, system, TGID, unit ID or service" />
                         <TextBlock Text="{Binding CallLogSummary}" Opacity="0.7" VerticalAlignment="Center" Margin="10,0,0,0" />
                     </DockPanel>
@@ -503,30 +522,32 @@
                     </DockPanel>
 
                     <TreeView ItemsSource="{Binding FavoritesTree}" Background="Transparent" BorderThickness="0">
+                        <TreeView.Resources>
+                            <!-- On the item itself (not inside it), so the Menu key and Shift+F10 open it on the focused item. -->
+                            <ContextMenu x:Key="NodeMenu" x:Shared="False" DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                <MenuItem Header="Hold here" Command="{Binding HoldNodeCommand}"
+                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <MenuItem Header="Jump here and scan on" Command="{Binding JumpToNodeCommand}"
+                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <Separator />
+                                <MenuItem Header="Avoid" Command="{Binding AvoidNodeCommand}"
+                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <MenuItem Header="Avoid until power-off" Command="{Binding AvoidNodeForNowCommand}"
+                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <MenuItem Header="Stop avoiding" Command="{Binding UnavoidNodeCommand}"
+                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            </ContextMenu>
+                        </TreeView.Resources>
                         <TreeView.ItemContainerStyle>
                             <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
                                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=TreeView}}" />
+                                <Setter Property="ContextMenu" Value="{StaticResource NodeMenu}" />
                             </Style>
                         </TreeView.ItemContainerStyle>
                         <TreeView.ItemTemplate>
                             <HierarchicalDataTemplate DataType="{x:Type vm:ListNode}" ItemsSource="{Binding Children}">
-                                <StackPanel Orientation="Horizontal" Background="Transparent"
-                                            Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=TreeView}}">
-                                    <StackPanel.ContextMenu>
-                                        <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
-                                            <MenuItem Header="Hold here" Command="{Binding HoldNodeCommand}"
-                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                            <MenuItem Header="Jump here and scan on" Command="{Binding JumpToNodeCommand}"
-                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                            <Separator />
-                                            <MenuItem Header="Avoid" Command="{Binding AvoidNodeCommand}"
-                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                            <MenuItem Header="Avoid until power-off" Command="{Binding AvoidNodeForNowCommand}"
-                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                            <MenuItem Header="Stop avoiding" Command="{Binding UnavoidNodeCommand}"
-                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        </ContextMenu>
-                                    </StackPanel.ContextMenu>
+                                <StackPanel Orientation="Horizontal" Background="Transparent">
                                     <Border Style="{StaticResource Badge}" Background="#3A3F47" Margin="0,0,8,0"
                                             Visibility="{Binding Kind, Converter={StaticResource EmptyToCollapsed}}">
                                         <TextBlock Style="{StaticResource BadgeText}" Text="{Binding Kind}" />

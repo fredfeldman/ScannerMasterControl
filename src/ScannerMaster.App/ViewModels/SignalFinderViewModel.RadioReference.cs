@@ -100,7 +100,18 @@ public sealed partial class SignalFinderViewModel
             if (!RadioReferenceReady) return;
         }
         var chosen = Rows(selected).Where(r => !r.IsGhost).ToList();
-        var rows = chosen.Count > 1 ? chosen : Candidates.Where(r => !r.IsGhost).ToList();
+        var shown = Candidates.Where(r => !r.IsGhost).ToList();
+        var rows = chosen.Count > 1 ? chosen : shown;
+        if (chosen.Count == 1 && shown.Count > 1)
+        {
+            // One row is selected (often just the current row): ask rather than guess between it and all of them.
+            var answer = System.Windows.MessageBox.Show(
+                $"Look up only {chosen[0].Frequency} MHz?\n\nYes: just the selected signal.\nNo: all {shown.Count:N0} signals shown.",
+                "Look up in RadioReference", System.Windows.MessageBoxButton.YesNoCancel, System.Windows.MessageBoxImage.Question,
+                System.Windows.MessageBoxResult.Yes);
+            if (answer == System.Windows.MessageBoxResult.Cancel) return;
+            rows = answer == System.Windows.MessageBoxResult.Yes ? chosen : shown;
+        }
         if (rows.Count == 0)
         {
             Status = "Nothing to look up yet: run a sweep or open a saved one.";

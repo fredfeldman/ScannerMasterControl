@@ -195,6 +195,12 @@ public sealed class RecordingCleanupSettings
 {
     public int MaxDays { get; set; }
     public double MaxGb { get; set; }
+
+    /// <summary>
+    /// The user confirmed these limits (with Clean up now), so the hourly clean-up may apply them. Changing a limit
+    /// clears it. True when missing, for settings saved before this existed.
+    /// </summary>
+    public bool Confirmed { get; set; } = true;
 }
 
 public sealed class AppSettings

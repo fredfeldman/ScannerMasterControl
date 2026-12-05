@@ -88,6 +88,11 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             _playing = null;
         });
 
+        // The opening hint suits the scanner type (the "Serial Port" USB mode is a Uniden SDS setting).
+        if (!IsSdsFamily)
+            _statusMessage = IsTcpFamily
+                ? "Enter the server address, then press Connect."
+                : "Choose the port and the baud rate the scanner is set to, then press Connect.";
         if (IsSimulated) _statusMessage = $"Simulated {settings.Simulator}: press Connect. No hardware is needed; calls, lists and audio are made up.";
         RefreshPorts();
         RefreshAudioOptions();
@@ -105,9 +110,27 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     partial void OnNameChanged(string value)
     {
         var trimmed = value.Trim();
-        if (trimmed.Length == 0) return;
+        var old = _settings.Name;
+        if (trimmed.Length == 0 || trimmed == old) return;
+        // Calls are logged under the scanner's name, so two scanners can't share one, and a rename takes the calls along.
+        if (_app.Scanners.Any(s => !ReferenceEquals(s, _settings) && string.Equals(s.Name.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)))
+        {
+            StatusMessage = $"Another scanner is already called \"{trimmed}\". Choose a different name.";
+            _ui.BeginInvoke(() => Name = old);
+            return;
+        }
         _settings.Name = trimmed;
         _app.Save();
+        try
+        {
+            var moved = _log.RenameScanner(old, trimmed);
+            if (moved > 0) StatusMessage = $"Renamed to {trimmed}; its {moved:N0} logged call(s) moved with it.";
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Renaming the scanner's calls failed", ex);
+            StatusMessage = $"Renamed, but its earlier calls are still logged as \"{old}\" ({ex.Message}).";
+        }
         ReloadCalls();
     }
 
@@ -172,6 +195,41 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     [ObservableProperty]
     private int _pushIntervalMs = 500;
 
+    partial void OnPushIntervalMsChanged(int value)
+    {
+        var ok = Math.Clamp(value, 100, 5000);
+        if (ok == value) return;
+        StatusMessage = $"The update interval is 100 to 5000 ms; set to {ok} ms.";
+        _ui.BeginInvoke(() => PushIntervalMs = ok);
+    }
+
+    private static readonly HashSet<string> ConnectionFields =
+        [nameof(UseNetwork), nameof(SelectedFamily), nameof(BaudRate), nameof(Host), nameof(Server), nameof(SelectedPort), nameof(PushIntervalMs)];
+    private DispatcherTimer? _saveConnection;
+
+    /// <summary>Connection settings are saved a moment after they're changed, not only on Connect.</summary>
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is not null && ConnectionFields.Contains(e.PropertyName)) ScheduleConnectionSave();
+    }
+
+    private void ScheduleConnectionSave()
+    {
+        if (!_ui.CheckAccess())
+        {
+            _ui.BeginInvoke(ScheduleConnectionSave);
+            return;
+        }
+        _saveConnection ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            _saveConnection!.Stop();
+            SaveSettings();
+        }, _ui);
+        _saveConnection.Stop();
+        _saveConnection.Start();
+    }
+
     /// <summary>The Options panel (recording, listening, APRS, sticky call log and display, update interval) is open.</summary>
     [ObservableProperty] private bool _showOptions;
 
@@ -187,7 +245,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsConnected), nameof(IsActive), nameof(StateText))]
-    [NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(DisconnectCommand), nameof(SendConsoleCommand), nameof(KeyCommand), nameof(LongKeyCommand), nameof(LoadListsCommand), nameof(RefreshQuickKeysCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(DisconnectCommand), nameof(SendConsoleCommand), nameof(KeyCommand), nameof(LongKeyCommand), nameof(LoadListsCommand), nameof(RefreshQuickKeysCommand),
+        nameof(HoldNodeCommand), nameof(JumpToNodeCommand), nameof(AvoidNodeCommand), nameof(AvoidNodeForNowCommand), nameof(UnavoidNodeCommand))]
     private ConnectionState _state = ConnectionState.Disconnected;
 
     public bool IsConnected => State == ConnectionState.Connected;
@@ -697,7 +756,24 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _ => code,
     };
 
-    private Task RunCommandAsync(string command, string label) => ExecuteCommandAsync(command, label);
+    private async Task RunCommandAsync(string command, string label)
+    {
+        var (ok, message) = await ExecuteCommandAsync(command, label);
+        if (!ok && State != ConnectionState.Connected) StatusMessage = $"{label}: {message}";
+    }
+
+    /// <summary>A scanner reply in words for the status bar ("KEY,OK" → "done"); other replies are shown as they are.</summary>
+    internal static string DescribeReply(string raw)
+    {
+        var last = raw.Split(',')[^1].Trim();
+        return last switch
+        {
+            "OK" => "done",
+            "NG" => "the scanner refused it (NG: not possible in its current mode)",
+            "ERR" => "the scanner didn't understand the command (ERR)",
+            _ => raw,
+        };
+    }
 
     /// <summary>Sends a command and reports the outcome in the status bar. Call on the UI thread.</summary>
     private async Task<(bool Ok, string Message)> ExecuteCommandAsync(string command, string label)
@@ -707,7 +783,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         try
         {
             var reply = await session.QueryPlainAsync(command);
-            StatusMessage = $"{label}: {reply.Raw}";
+            StatusMessage = $"{label}: {DescribeReply(reply.Raw)}";
             return (true, reply.Raw);
         }
         catch (Exception ex) when (ex is ScannerCommandException or TimeoutException or ScannerNotConnectedException)
@@ -767,18 +843,37 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
 
     partial void OnCallFilterChanged(string value) => ReloadCalls();
 
-    private void ReloadCalls()
+    private int _reloadGeneration;
+    private int _totalCalls;
+
+    /// <summary>Reads the call log in the background (a big log or a slow disk mustn't freeze the window).</summary>
+    private async void ReloadCalls()
     {
+        var generation = ++_reloadGeneration;
+        var (filter, name) = (CallFilter, Name);
+        List<LoggedCall> rows;
+        int total;
+        try
+        {
+            (rows, total) = await Task.Run(() => (_log.Query(filter, MaxListedCalls, scanner: name).ToList(), _log.Count(name)));
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not read the call log: {ex.Message}";
+            AppLog.Error($"[{Name}] could not read the call log", ex);
+            return;
+        }
+        if (generation != _reloadGeneration) return;   // a newer search has started
         Calls.Clear();
-        foreach (var lc in _log.Query(CallFilter, MaxListedCalls, scanner: Name))
-            Calls.Add(new RecentCall(lc.Call, lc.AudioPath));
+        foreach (var lc in rows) Calls.Add(new RecentCall(lc.Call, lc.AudioPath));
         if (_liveCall is not null && string.IsNullOrWhiteSpace(CallFilter)) Calls.Insert(0, _liveCall);
+        _totalCalls = total;
         UpdateSummary();
     }
 
     private void UpdateSummary()
     {
-        var total = _log.Count(Name);
+        var total = _totalCalls;
         CallLogSummary = string.IsNullOrWhiteSpace(CallFilter)
             ? $"{total} calls logged"
             : $"{Calls.Count}{(Calls.Count == MaxListedCalls ? "+" : "")} of {total} calls match";
@@ -898,6 +993,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         try
         {
             var id = _log.Add(Name, call, path);
+            _totalCalls++;
             CallLogged?.Invoke(this, call, path, id);
         }
         catch (Exception ex)
@@ -932,7 +1028,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     }
 
     [RelayCommand]
-    private void ExportCalls()
+    private async Task ExportCalls()
     {
         var dlg = new SaveFileDialog
         {
@@ -941,13 +1037,18 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             FileName = $"calls-{DateTime.Now:yyyyMMdd-HHmm}.csv",
         };
         if (dlg.ShowDialog() != true) return;
+        var (file, filter, name) = (dlg.FileName, CallFilter, Name);
+        StatusMessage = "Exporting the call log…";
         try
         {
-            using var w = new StreamWriter(dlg.FileName, false, new UTF8Encoding(true)); // BOM so Excel reads UTF-8
-            var n = CsvExport.Write(w, _log.Query(CallFilter, limit: null, scanner: Name));
-            StatusMessage = $"Exported {n} calls to {dlg.FileName}.";
+            var n = await Task.Run(() =>
+            {
+                using var w = new StreamWriter(file, false, new UTF8Encoding(true)); // BOM so Excel reads UTF-8
+                return CsvExport.Write(w, _log.Query(filter, limit: null, scanner: name));
+            });
+            StatusMessage = $"Exported {n} calls to {file}.";
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             StatusMessage = $"Export failed: {ex.Message}";
         }
@@ -1161,6 +1262,11 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
 
     public async ValueTask DisposeAsync()
     {
+        if (_saveConnection is { IsEnabled: true } pending)
+        {
+            pending.Stop();
+            SaveSettings();
+        }
         _player.Dispose();
         if (_session is not null) await DisconnectAsync();
         await _audio.DisposeAsync();

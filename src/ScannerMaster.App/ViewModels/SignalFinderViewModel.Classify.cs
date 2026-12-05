@@ -43,12 +43,18 @@ public sealed partial class SignalFinderViewModel
     private async Task ClassifyAsync(System.Collections.IList? selected)
     {
         var rows = Rows(selected).Where(r => !r.IsGhost).ToList();
-        if (rows.Count == 0) rows = Candidates.Where(r => !r.IsGhost).ToList();
+        var everything = rows.Count == 0;
+        if (everything) rows = Candidates.Where(r => !r.IsGhost).ToList();
         if (rows.Count == 0)
         {
             Status = "No signals to classify yet.";
             return;
         }
+        if (everything && rows.Count > 20 && System.Windows.MessageBox.Show(
+                $"No signals are selected. Classify all {rows.Count:N0} signals shown?\n\nIt listens to each for a moment, about " +
+                $"{Math.Ceiling(rows.Count * 1.5 / 60):0} minute(s) in all, and pauses the sweep meanwhile. To classify just some, " +
+                "select them first.", "Classify signals", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question,
+                System.Windows.MessageBoxResult.No) != System.Windows.MessageBoxResult.Yes) return;
         IIqSource iq;
         try
         {

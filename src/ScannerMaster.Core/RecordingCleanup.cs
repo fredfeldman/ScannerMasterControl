@@ -71,7 +71,14 @@ public static partial class RecordingCleanup
     /// Deletes recordings older than <paramref name="maxDays"/> (0 = no age limit), then the oldest ones until the rest
     /// fit in <paramref name="maxGb"/> gigabytes (0 = no size limit). Empty dated folders are removed.
     /// </summary>
-    public static CleanupResult Run(string root, int maxDays, double maxGb, DateTime? nowUtc = null)
+    public static CleanupResult Run(string root, int maxDays, double maxGb, DateTime? nowUtc = null) =>
+        Run(root, maxDays, maxGb, nowUtc, dryRun: false);
+
+    /// <summary>What <see cref="Run(string,int,double,DateTime?)"/> would delete now, without deleting anything.</summary>
+    public static CleanupResult Preview(string root, int maxDays, double maxGb, DateTime? nowUtc = null) =>
+        Run(root, maxDays, maxGb, nowUtc, dryRun: true);
+
+    private static CleanupResult Run(string root, int maxDays, double maxGb, DateTime? nowUtc, bool dryRun)
     {
         var now = nowUtc ?? DateTime.UtcNow;
         var files = Recordings(root);
@@ -87,6 +94,13 @@ public static partial class RecordingCleanup
             var tooOld = maxDays > 0 && age > TimeSpan.FromDays(maxDays);
             if (!tooOld && total <= maxBytes) break;
             var length = f.Length;   // read first: after Delete the FileInfo looks the file up again
+            if (dryRun)
+            {
+                deleted++;
+                freed += length;
+                total -= length;
+                continue;
+            }
             try
             {
                 f.Delete();
@@ -100,6 +114,7 @@ public static partial class RecordingCleanup
             }
         }
 
+        if (dryRun) return new CleanupResult(deleted, freed, failed, files.Count - deleted, total);
         foreach (var dir in DatedFolders(root).ToList())
         {
             try

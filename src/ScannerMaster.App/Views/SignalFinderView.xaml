@@ -30,7 +30,7 @@
                           ToolTip="Bin width in kHz. Narrow bins (5 kHz or less) separate neighbouring channels; wide bins sweep faster." />
                 <TextBlock Text="kHz" VerticalAlignment="Center" Margin="6,0,0,0" />
                 <Button Content="Start" Command="{Binding StartCommand}" Margin="14,0,0,0" MinWidth="70" />
-                <Button Content="Stop" Command="{Binding StopCommand}" Margin="6,0,0,0" MinWidth="70" />
+                <Button Content="Stop sweep" Command="{Binding StopCommand}" Margin="6,0,0,0" MinWidth="70" ToolTip="Stop the sweep (and the Repeat schedule, if one is running)" />
             </WrapPanel>
             <WrapPanel Margin="0,6,0,0">
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsTool, Converter={StaticResource BoolToVis}}">
@@ -89,6 +89,15 @@
                 <Button Content="Sweep this range" Command="{Binding SweepViewCommand}" Margin="6,0,0,0"
                         ToolTip="Sweep just the part of the spectrum you've zoomed to (restarts a running sweep)" />
             </WrapPanel>
+            <!-- Repeat and alerts fold away, so the signal list keeps its room on small screens. -->
+            <Expander Margin="0,6,0,0" Padding="0">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Repeat and alerts" />
+                        <TextBlock Text="{Binding NextRunText}" Margin="12,0,0,0" Foreground="#FF6FA8FF" />
+                    </StackPanel>
+                </Expander.Header>
+            <StackPanel>
             <WrapPanel Margin="0,6,0,0">
                 <TextBlock Text="Repeat: sweep for" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBox Width="44" Text="{Binding RunMinutes}" IsEnabled="{Binding IsIdle}" AutomationProperties.Name="Minutes each run lasts" />
@@ -103,7 +112,7 @@
                 <Button Content="Repeat" Command="{Binding RepeatCommand}" Margin="10,0,0,0" MinWidth="70"
                         ToolTip="Sweep this range on the schedule until you press Stop. Each run is saved and compared with the one before: new, gone and changed signals are marked and logged. The program must stay open." />
                 <TextBlock Text="{Binding NextRunText}" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#FF6FA8FF" />
-                <ComboBox Width="460" Margin="10,0,0,0" ItemsSource="{Binding RepeatRuns}" SelectedItem="{Binding SelectedRun}" AutomationProperties.Name="Repeat runs"
+                <ComboBox Width="360" Margin="10,0,0,0" ItemsSource="{Binding RepeatRuns}" SelectedItem="{Binding SelectedRun}" AutomationProperties.Name="Repeat runs"
                           ToolTip="What each run found, newest first. Open a run under Saved sweeps to see its signals." />
             </WrapPanel>
             <WrapPanel Margin="0,6,0,0">
@@ -122,12 +131,18 @@
                          ToolTip="Band names from the Band column to alert on, separated by commas (such as 800 MHz, UHF). Leave empty for every band." />
                 <Button Content="Reset" Command="{Binding ResetAlertsCommand}" Margin="8,0,0,0" AutomationProperties.Name="Reset alerts"
                         ToolTip="Forget which signals have already alerted, and clear the alert log" />
-                <ComboBox Width="460" Margin="10,0,0,0" ItemsSource="{Binding AlertLog}" SelectedItem="{Binding SelectedAlert}" AutomationProperties.Name="Alert log"
+                <ComboBox Width="360" Margin="10,0,0,0" ItemsSource="{Binding AlertLog}" SelectedItem="{Binding SelectedAlert}" AutomationProperties.Name="Alert log"
                           ToolTip="Every alert, newest first" />
             </WrapPanel>
+            </StackPanel>
+            </Expander>
             <Border Margin="0,6,0,0" Padding="8,4" CornerRadius="3" Background="#40FF8C00" BorderBrush="#C0FF8C00" BorderThickness="1"
                     Visibility="{Binding HasOverload, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="{Binding OverloadWarning}" TextWrapping="Wrap" AutomationProperties.Name="Overload warning" />
+            </Border>
+            <Border Margin="0,6,0,0" Padding="8,4" CornerRadius="3" Background="#40D9483B" BorderBrush="#C0D9483B" BorderThickness="1"
+                    Visibility="{Binding StoreWarning, Converter={StaticResource EmptyToCollapsed}}">
+                <TextBlock Text="{Binding StoreWarning}" TextWrapping="Wrap" AutomationProperties.Name="Saving problem" />
             </Border>
         </StackPanel>
 
@@ -148,7 +163,8 @@
                 <controls:SpectrumDisplay Finder="{Binding Finder}" Candidates="{Binding Candidates}" Selected="{Binding SelectedCandidate}"
                                           KnownChannels="{Binding KnownChannels}" View="{Binding SpectrumView}" ThresholdDb="{Binding ThresholdDb}"
                                           AutomationProperties.Name="Spectrum and waterfall"
-                                          ToolTip="Blue: latest sweep. Green: average. Orange: max hold. Marks along the top are found signals (green new, blue already in a list, grey ignored); click one to select it. Ticks on the frequency axis are your own channels. Zoom with the wheel, a double-click or by dragging across a range; right-click for the whole sweep." />
+                                          ToolTip="Blue: latest sweep. Green: average. Orange: max hold. Marks along the top are found signals (green new, blue already in a list, grey ignored); click one to select it. Ticks on the frequency axis are your own channels. Zoom with the wheel, a double-click or by dragging across a range; right-click for the whole sweep. Keyboard (click the spectrum first): + and − zoom, Left and Right pan, Home or Esc for the whole sweep, Up and Down move the threshold."
+                                          AutomationProperties.HelpText="Keyboard: + and − zoom, Left and Right pan, Home or Escape for the whole sweep, Up and Down move the threshold." />
             </Border>
 
             <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Height="8" Background="Transparent" ResizeDirection="Rows" />
@@ -184,7 +200,7 @@
                         <Button Content="Classify" Command="{Binding ClassifyCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}" Margin="18,0,0,0"
                                 AutomationProperties.Name="Classify with SDR"
                                 ToolTip="Record 1.5 seconds of the selected signals (or, with none selected, every signal shown) with the SDR and work out what they are: analog FM with its CTCSS tone, AM, P25 with its NAC, DMR with its colour code, NXDN or other FSK. Fills in tones and NACs that are still empty. A running sweep pauses meanwhile." />
-                        <Button Content="Stop" Command="{Binding StopClassifyingCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop classifying" />
+                        <Button Content="Stop classifying" Command="{Binding StopClassifyingCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop classifying" />
                     </WrapPanel>
                 </DockPanel>
                 <!-- Tools for the found signals, one group at a time, so the list keeps its room. -->
@@ -219,7 +235,7 @@
                             <Button Content="Listen" Command="{Binding ListenSdrCommand}" CommandParameter="{Binding SelectedItems, ElementName=CandidatesGrid}"
                                     AutomationProperties.Name="Listen with SDR"
                                     ToolTip="Play the selected signal through the PC's speakers with the SDR chosen as the source: no scanner needed. Pressing it on another signal moves to that one. A running sweep pauses meanwhile and carries on when you stop. The SDR can't decode digital voice (P25, DMR, NXDN)." />
-                            <Button Content="Stop" Command="{Binding StopSdrListeningCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop listening with SDR" />
+                            <Button Content="Stop SDR" Command="{Binding StopSdrListeningCommand}" Margin="6,0,0,0" AutomationProperties.Name="Stop listening with SDR" />
                             <ComboBox Width="80" ItemsSource="{Binding SdrModes}" SelectedItem="{Binding SdrMode}" Margin="10,0,0,0" AutomationProperties.Name="SDR listen mode"
                                       ToolTip="Auto: AM for aircraft and CB, wide FM for broadcast, FM otherwise (or what Classify heard)" />
                             <TextBlock Text="Squelch" VerticalAlignment="Center" Margin="12,0,6,0" />
@@ -307,7 +323,7 @@
                                     ToolTip="Listen to every new signal not yet identified, one after another (or to the selected ones, when several are selected): signals on the air now first, then the busiest. Where nothing is heard it tries again later, up to 3 times." />
                             <CheckBox Content="Keep going" IsChecked="{Binding KeepIdentifying}" VerticalAlignment="Center" Margin="8,0,0,0"
                                       ToolTip="While a sweep runs, keep waiting for new signals and identify them as they're found, until you press Stop" />
-                            <Button Content="Stop" Command="{Binding StopListeningCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop listening" />
+                            <Button Content="Stop listening" Command="{Binding StopListeningCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop listening" />
                             <Button Content="Play clip" Command="{Binding PlayClipCommand}" CommandParameter="{Binding SelectedCandidate}" Margin="6,0,0,0"
                                     ToolTip="Play the selected signal's recording (the scanner tab records calls when Record calls is on)" />
                             <!-- RadioReference lookups share the row (it wraps when the window is narrow). -->
@@ -317,7 +333,7 @@
                                     ToolTip="Look the selected signals (or, with none or one selected, every signal shown) up in the RadioReference database for your county: fills in names and tones you haven't changed, and matches the possible trunked systems to real systems and sites" />
                             <CheckBox Content="Ask again" IsChecked="{Binding LookUpRefresh}" VerticalAlignment="Center" Margin="8,0,0,0"
                                       ToolTip="Ignore the lookups kept from the last two weeks and ask RadioReference again" />
-                            <Button Content="Stop" Command="{Binding StopLookUpCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop lookup" />
+                            <Button Content="Stop lookup" Command="{Binding StopLookUpCommand}" Margin="8,0,0,0" AutomationProperties.Name="Stop lookup" />
                             <Button Content="Account…" Command="{Binding RadioReferenceAccountCommand}" Margin="6,0,0,0" AutomationProperties.Name="RadioReference account"
                                     AutomationProperties.HelpText="{Binding RadioReferenceStatus}" ToolTipService.ShowOnDisabled="True">
                                 <Button.ToolTip>
@@ -380,13 +396,17 @@
                         <DataGridTemplateColumn Header="" Width="18" IsReadOnly="True">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Ellipse Width="8" Height="8" ToolTip="On now">
+                                    <Ellipse Width="8" Height="8">
                                         <Ellipse.Style>
                                             <Style TargetType="Ellipse">
                                                 <Setter Property="Fill" Value="{StaticResource RxOff}" />
+                                                <Setter Property="ToolTip" Value="Off now" />
+                                                <Setter Property="AutomationProperties.Name" Value="Off now" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsOn}" Value="True">
                                                         <Setter Property="Fill" Value="{StaticResource RxOn}" />
+                                                        <Setter Property="ToolTip" Value="On now" />
+                                                        <Setter Property="AutomationProperties.Name" Value="On now" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>

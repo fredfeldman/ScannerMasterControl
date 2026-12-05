@@ -293,8 +293,17 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
     [RelayCommand]
     private void RemoveEntries(System.Collections.IList? selected)
     {
-        if (selected is null) return;
-        foreach (var e in selected.OfType<FrequencyEntry>().ToList()) Entries.Remove(e);
+        var rows = selected?.OfType<FrequencyEntry>().ToList() ?? [];
+        if (rows.Count == 0)
+        {
+            Status = "Select the channels to remove first (Ctrl+click or Shift+click for several).";
+            return;
+        }
+        var what = rows.Count == 1 ? $"'{rows[0].Name}'" : $"these {rows.Count} channels";
+        if (MessageBox.Show($"Remove {what} from the list?", "Remove channels",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        foreach (var e in rows) Entries.Remove(e);
+        Status = rows.Count == 1 ? $"Removed {what}." : $"Removed {rows.Count} channels.";
     }
 
     [RelayCommand]
@@ -362,7 +371,7 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
             else s.List.SaveCsv(dlg.FileName);
             Status = $"Exported '{s.Name}' to {dlg.FileName}.";
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Status = $"Export failed: {ex.Message}";
         }
@@ -484,8 +493,14 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
 
     private bool HasCard() => SelectedCard is not null;
 
-    [RelayCommand(CanExecute = nameof(HasCard))]
-    private void BackupCard()
+    /// <summary>A backup, restore or write is running (in the background: a card over USB can take a while).</summary>
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(BackupCardCommand), nameof(RestoreCardCommand), nameof(WriteToCardCommand))]
+    private bool _cardBusy;
+
+    private bool CanUseCard() => SelectedCard is not null && !CardBusy;
+
+    [RelayCommand(CanExecute = nameof(CanUseCard))]
+    private async Task BackupCard()
     {
         if (SelectedCard is not { } card) return;
         var dlg = new SaveFileDialog
@@ -497,9 +512,12 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         };
         Directory.CreateDirectory(dlg.InitialDirectory!);
         if (dlg.ShowDialog() != true) return;
+        CardBusy = true;
+        Status = $"Backing up {card.Root}…";
         try
         {
-            card.Backup(dlg.FileName);
+            var file = dlg.FileName;
+            await Task.Run(() => card.Backup(file));
             Status = $"Backed up favorites lists and settings to {dlg.FileName}.";
             AppLog.Info($"Card {card.Root} backed up to {dlg.FileName}");
         }
@@ -507,10 +525,14 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         {
             Status = $"Backup failed: {ex.Message}";
         }
+        finally
+        {
+            CardBusy = false;
+        }
     }
 
-    [RelayCommand(CanExecute = nameof(HasCard))]
-    private void RestoreCard()
+    [RelayCommand(CanExecute = nameof(CanUseCard))]
+    private async Task RestoreCard()
     {
         if (SelectedCard is not { } card) return;
         var dlg = new OpenFileDialog
@@ -526,9 +548,12 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
                 "and the scanner settings (profile.cfg) are restored. The database and recordings are not touched.\n\n" +
                 "The card is backed up automatically first.",
                 "Restore scanner card", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        CardBusy = true;
+        Status = $"Restoring {card.Root} (backing it up first)…";
         try
         {
-            var safety = card.Restore(dlg.FileName);
+            var file = dlg.FileName;
+            var safety = await Task.Run(() => card.Restore(file));
             OnSelectedCardChanged(card);
             Status = $"Restored. The previous contents were saved to {safety}. Eject the card / switch the scanner out of Mass Storage mode.";
             AppLog.Info($"Card {card.Root} restored from {dlg.FileName} (safety backup {safety})");
@@ -536,6 +561,10 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Status = $"Restore failed: {ex.Message}";
+        }
+        finally
+        {
+            CardBusy = false;
         }
     }
 
@@ -557,10 +586,10 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         }
     }
 
-    private bool CanWriteToCard() => SelectedCard is not null && SelectedList is not null;
+    private bool CanWriteToCard() => SelectedCard is not null && SelectedList is not null && !CardBusy;
 
     [RelayCommand(CanExecute = nameof(CanWriteToCard))]
-    private void WriteToCard()
+    private async Task WriteToCard()
     {
         if (SelectedCard is not { } card || SelectedList is not { } s) return;
         Save(s);
@@ -578,9 +607,12 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
                 "The file layout is copied from a conventional list already on the card. The card is backed up automatically first. " +
                 "Afterwards, switch the scanner out of Mass Storage mode; it loads the new list on restart.",
                 "Write to scanner card", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        CardBusy = true;
+        Status = $"Writing '{s.Name}' to {card.Root} (backing the card up first)…";
         try
         {
-            var (file, backup, written) = card.WriteConventionalList(s.List);
+            var list = s.List;
+            var (file, backup, written) = await Task.Run(() => card.WriteConventionalList(list));
             OnSelectedCardChanged(card);
             Status = $"Wrote {written} channels as {file}. Backup: {backup}";
             AppLog.Info($"Wrote list '{s.Name}' to card {card.Root} as {file} ({written} channels); backup {backup}");
@@ -588,6 +620,10 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             Status = $"Not written: {ex.Message}";
+        }
+        finally
+        {
+            CardBusy = false;
         }
     }
 

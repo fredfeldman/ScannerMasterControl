@@ -36,10 +36,13 @@
             </Grid.ColumnDefinitions>
 
             <DataGrid Grid.Column="0" ItemsSource="{Binding View}" SelectedItem="{Binding Selected}"
-                      AutoGenerateColumns="False" CanUserAddRows="True" CanUserDeleteRows="True"
+                      AutoGenerateColumns="False" CanUserAddRows="True" CanUserDeleteRows="False"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Single"
                       Background="Transparent" RowBackground="Transparent" BorderThickness="0"
                       AutomationProperties.Name="Talkgroups and units">
+                <DataGrid.InputBindings>
+                    <KeyBinding Key="Delete" Command="{Binding DeleteCommand}" />
+                </DataGrid.InputBindings>
                 <DataGrid.Columns>
                     <DataGridComboBoxColumn Header="Type" SelectedItemBinding="{Binding Kind}" Width="100"
                                             ItemsSource="{x:Static vm:IdsViewModel.AllKinds}" />

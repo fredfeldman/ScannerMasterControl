@@ -152,7 +152,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
         _iGateCallsign = _app.Aprs.Callsign;
         _iGatePosition = _app.Aprs.Position;
         _iGateEnabled = _app.Aprs.IGate;
-        Reload();
+        _ = Reload();
         if (_iGateEnabled) StartGate();
         else IGateStatus = "iGate off.";
     }
@@ -243,7 +243,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private bool _busy;
 
-    partial void OnFilterChanged(string value) => Reload();
+    partial void OnFilterChanged(string value) => _ = Reload();
 
     partial void OnSelectedPacketChanged(AprsRow? value)
     {
@@ -280,6 +280,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
 
     private void Show(LoggedAprs logged)
     {
+        _totalPackets++;
         if (!Matches(logged)) { UpdateSummary(); return; }
         Packets.Insert(0, new AprsRow(logged));
         while (Packets.Count > MaxRows) Packets.RemoveAt(Packets.Count - 1);
@@ -315,18 +316,28 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
         }
     }
 
+    private int _reloadGeneration;
+    private int _totalPackets;
+
+    /// <summary>Reads the log in the background, so typing in the filter doesn't stall the window on a big log.</summary>
     [RelayCommand]
-    private void Reload()
+    private async Task Reload()
     {
+        var generation = ++_reloadGeneration;
+        var filter = Filter;
         try
         {
-            var rows = _log.Query(Filter, limit: MaxRows);
+            var (rows, total) = await Task.Run(() => (_log.Query(filter, limit: MaxRows), _log.Count()));
+            if (generation != _reloadGeneration) return;   // a newer search has started
             Packets.Clear();
             Stations.Clear();
             _stations.Clear();
             foreach (var l in rows) Packets.Add(new AprsRow(l));
             foreach (var l in rows.AsEnumerable().Reverse()) AddToStation(l, sort: false);
-            foreach (var st in Stations.OrderByDescending(s => s.Last!.Time).ToList()) { Stations.Remove(st); Stations.Add(st); }
+            var sorted = Stations.OrderByDescending(s => s.Last!.Time).ToList();
+            Stations.Clear();
+            foreach (var st in sorted) Stations.Add(st);
+            _totalPackets = total;
             UpdateSummary();
         }
         catch (Exception ex)
@@ -337,10 +348,12 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
 
     private void UpdateSummary()
     {
-        var total = _log.Count();
+        var total = _totalPackets;
+        // Stations are counted in the packets loaded (the newest MaxRows), which may be fewer than all of them.
+        var stations = Packets.Count >= MaxRows ? $"{Stations.Count:N0} stations in the latest {MaxRows:N0}" : $"{Stations.Count:N0} stations";
         Summary = Filter.Trim().Length == 0
-            ? $"{total:N0} packets from {Stations.Count:N0} stations"
-            : $"{Packets.Count:N0} of {total:N0} packets match, {Stations.Count:N0} stations";
+            ? $"{total:N0} packets, {stations}"
+            : $"{Packets.Count:N0} of {total:N0} packets match, {stations}";
     }
 
     private (double Lat, double Lon, string Name)? Target =>
@@ -386,7 +399,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
             var n = AprsLog.WriteCsv(w, _log.Query(Filter, limit: null));
             Status = $"Exported {n:N0} packets to {dlg.FileName}.";
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Status = $"Export failed: {ex.Message}";
         }
@@ -409,7 +422,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
             File.WriteAllText(dlg.FileName, Kml(placed), new System.Text.UTF8Encoding(false));
             Status = $"Exported {placed.Count:N0} stations to {dlg.FileName}.";
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Status = $"Export failed: {ex.Message}";
         }
@@ -451,7 +464,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
         if (MessageBox.Show($"Delete all {total:N0} logged APRS packets? This can't be undone.", "Clear APRS log",
                 MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
         _log.Clear();
-        Reload();
+        _ = Reload();
         Status = "APRS log cleared.";
     }
 

@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+### Safer
+- **Renaming a scanner keeps its call history.** Its logged calls move to the new name (before, its call log went empty), and a name another scanner already has is refused.
+- **Clear in the signal finder no longer loses work.** During a sweep, what was found so far (names, tones, lookups, classifications) is kept under Saved sweeps, and the rest of the sweep is saved as a new one.
+- **Upload talkgroup lists the app can't read now send nothing, not everything.** "Fire dispatch" or "TG1200" in the Talkgroups box used to upload every talkgroup; now the target says which part it can't read, and waits.
+- **Asks before:**
+  - removing a scanner (and the × is disabled for the last one);
+  - deleting recordings with Clean up now, showing how many and how big. New clean-up limits wait until you confirm them this way before the hourly clean-up uses them;
+  - deleting a talkgroup or unit name, removing channels from a frequency list, removing an upload target with its API key, and making a new web remote access code.
+- The Delete key in the IDs and frequency-list grids asks first, like the buttons.
+
+### Easier
+- **Settings are kept as soon as you change them**: the scanner's type, port, IP, server, baud rate and update interval, and the signal finder's source, range, bins and gains. Before, they were only saved on Connect or Start.
+- **A number the app can't read is no longer ignored**: Start and Repeat say which box is wrong instead of sweeping the old values. A web remote port outside 1024-65535 or an update interval outside 100-5000 ms is reported and put back.
+- **Look up** with one signal selected asks whether you meant just it or all of them; **Classify** with none selected asks before working through more than 20.
+- **Fits smaller screens and 150% scaling:** the window can be made smaller (960 × 560), the scanner's connection bar and the Overview rows wrap instead of clipping, scanner tiles scroll, and the signal finder's Repeat and alerts fold away under one line.
+- **Stays responsive:** the call log and APRS searches, call log export, and SD card back up, restore and write run in the background.
+- **Keyboard and screen readers:**
+  - The spectrum can be used from the keyboard: click it, then + and − zoom, Left and Right pan, Home or Esc show the whole sweep, Up and Down move the threshold.
+  - Shift+Enter on a scanner key is a long press, like right-click.
+  - The favorites tree's menu opens with the Menu key or Shift+F10.
+  - Buttons say what they stop ("Stop sweep", "Stop classifying"…), the knob and filter boxes have names, and the tab's connection dot has a tooltip and grows while receiving.
+- **Clearer messages:**
+  - Scanner replies read "done" or "the scanner refused it" instead of "KEY,OK" or "NG".
+  - The opening hint suits the scanner type.
+  - Favorites commands say when the scanner isn't connected.
+  - Copy confirms.
+  - The signal finder shows a banner if sweeps can't be saved.
+  - The IDs export counts what it really wrote.
+
+### Web remote
+- When the connection drops, a banner says "Reconnecting…" and the controls are greyed out; calls heard meanwhile appear when it's back.
+- Live audio paused by the phone (locked or switched away) says so, and resumes when you come back or tap the page.
+- New calls keep arriving while the list is filtered, and the play button you were on keeps its focus as the list updates.
+
 ### Fixes
 - **Uploads:** when the upload queue was full (500 calls, for example during a long outage of the service), calls were dropped but still counted as waiting, so the count never went back to 0. They are now counted as failed, with a line in the log.
 - **RTL-SDR:** if processing the received samples failed, listening went silent with no error and the dongle kept streaming until Stop. It now stops and shows the error.

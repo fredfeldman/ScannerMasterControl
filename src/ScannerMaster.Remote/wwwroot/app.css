@@ -144,6 +144,13 @@ button.primary {
 .link { width: 10px; height: 10px; border-radius: 50%; background: #666; flex: none; }
 .link.up { background: var(--rx); }
 .link.down { background: #ff7a6e; }
+.offline-banner {
+  background: #5a2a26; color: #ffd9d4; text-align: center; padding: 8px 12px; font-size: 14px;
+  position: sticky; top: 0; z-index: 5;
+}
+/* While the link is down the display is stale and the controls can't reach the scanner. */
+body.offline #keys, body.offline #tune-form, body.offline #levels { opacity: 0.45; pointer-events: none; }
+body.offline #lcd { opacity: 0.6; }
 
 main {
   padding: 12px;

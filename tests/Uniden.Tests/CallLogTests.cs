@@ -34,6 +34,21 @@ public sealed class CallLogTests : IDisposable
     }
 
     [Fact]
+    public void Renaming_a_scanner_moves_only_its_calls()
+    {
+        using var log = new CallLog(DbPath);
+        log.Add("Scanner 1", Call(1, "DFD Fire 2"));
+        log.Add("Scanner 1", Call(2, "DPD SE Disp"));
+        log.Add("Garage", Call(3, "DFD Station"));
+
+        Assert.Equal(2, log.RenameScanner("Scanner 1", "Kitchen SDS"));
+        Assert.Equal(2, log.Count("Kitchen SDS"));
+        Assert.Equal(0, log.Count("Scanner 1"));
+        Assert.Equal(1, log.Count("Garage"));
+        Assert.Equal(0, log.RenameScanner("Garage", "Garage"));
+    }
+
+    [Fact]
     public void Filter_matches_any_text_column_and_treats_wildcards_literally()
     {
         using var log = new CallLog(DbPath);

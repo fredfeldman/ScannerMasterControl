@@ -37,6 +37,7 @@
       <span id="link" class="link" role="status" aria-live="polite"></span>
       <button id="logout" class="icon-btn" title="Sign out" aria-label="Sign out">⏻</button>
     </header>
+    <div id="offline" class="offline-banner" role="alert" hidden>Reconnecting to Scanner Master Control… The display may be out of date.</div>
 
     <main>
       <!-- All scanners -->
@@ -73,7 +74,7 @@
             <span id="listen-state" class="dim small" role="status" aria-live="polite"></span>
           </div>
 
-          <div class="card levels control-only">
+          <div class="card levels control-only" id="levels">
             <label for="volume">Volume</label>
             <input id="volume" type="range" min="0" max="29" step="1">
             <output id="volume-out" for="volume"></output>

@@ -197,7 +197,12 @@ public sealed partial class IdsViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private void Delete()
     {
-        if (Selected is { } e) Entries.Remove(e);
+        if (Selected is not { } e) return;
+        var what = $"{e.Kind.ToString().ToLowerInvariant()} {e.Id}{(e.Name.Length > 0 ? $" ({e.Name})" : "")}";
+        if (MessageBox.Show($"Delete {what}?{(e.Alert ? " Its alert goes with it." : "")}", "Delete ID",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        Entries.Remove(e);
+        Status = $"Deleted {what}.";
     }
 
     [RelayCommand]
@@ -248,9 +253,10 @@ public sealed partial class IdsViewModel : ObservableObject
         if (dlg.ShowDialog() != true) return;
         try
         {
+            var rows = Entries.Where(e => e.Id.Length > 0).ToList();
             using (var w = new StreamWriter(dlg.FileName, false, new System.Text.UTF8Encoding(true)))
-                IdBook.WriteCsv(w, Entries.Where(e => e.Id.Length > 0));
-            Status = $"Exported {Entries.Count} entries to {dlg.FileName}.";
+                IdBook.WriteCsv(w, rows);
+            Status = $"Exported {rows.Count} entries to {dlg.FileName}.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

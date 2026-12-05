@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net.Http;
+using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -114,6 +115,9 @@ public sealed partial class UploadsViewModel : ObservableObject, IAsyncDisposabl
     private void RemoveTarget(UploadTargetRow? row)
     {
         if (row is null) return;
+        if (MessageBox.Show($"Remove the {row.Name} upload{(row.SystemId.Trim().Length > 0 ? $" for {row.SystemId.Trim()}" : "")}?\n\n" +
+                "Its API key is forgotten too; to stop it for a while, untick Enabled instead.", "Remove upload",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         row.PropertyChanged -= OnRowChanged;
         Targets.Remove(row);
         Changed();

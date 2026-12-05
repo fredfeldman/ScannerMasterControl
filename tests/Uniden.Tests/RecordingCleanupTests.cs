@@ -32,6 +32,11 @@ public sealed class RecordingCleanupTests : IDisposable
         var notWav = Make(@"2026-11-01\notes.txt", 1, TimeSpan.FromDays(34));
         var loose = Make(@"loose.wav", 10, TimeSpan.FromDays(400));
 
+        var preview = RecordingCleanup.Preview(_root, maxDays: 30, maxGb: 0, Now);
+        Assert.Equal(2, preview.Deleted);
+        Assert.Equal(20 * 1024, preview.BytesFreed);
+        Assert.True(File.Exists(old) && File.Exists(oldSdr));   // a preview deletes nothing
+
         var r = RecordingCleanup.Run(_root, maxDays: 30, maxGb: 0, Now);
 
         Assert.Equal(2, r.Deleted);

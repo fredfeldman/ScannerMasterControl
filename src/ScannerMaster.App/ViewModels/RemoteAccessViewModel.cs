@@ -53,7 +53,12 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
 
     partial void OnPortChanged(int value)
     {
-        if (value is < 1 or > 65535) return;
+        if (value is < 1024 or > 65535)
+        {
+            Status = $"The port must be between 1024 and 65535; still using {_app.Remote.Port}.";
+            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => Port = _app.Remote.Port);
+            return;
+        }
         _app.Remote.Port = value;
         _app.Save();
         if (Enabled) _ = RestartAsync();
@@ -62,6 +67,9 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
     [RelayCommand]
     private async Task NewCodeAsync()
     {
+        if (MessageBox.Show("Make a new access code?\n\nEvery phone and browser signed in now is signed out and needs the new code " +
+                "(listen-only sessions too).", "New access code",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         AccessCode = RemoteAuth.NewAccessCode();
         _app.Remote.AccessCode = AccessCode;
         _app.Save();
@@ -97,7 +105,16 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
     [RelayCommand]
     private void CopyLink()
     {
-        if (!string.IsNullOrEmpty(Url)) Clipboard.SetText(Url);
+        if (string.IsNullOrEmpty(Url)) return;
+        try
+        {
+            Clipboard.SetText(Url);
+            Status = $"Copied {Url} to the clipboard.";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            Status = "Couldn't copy: another program is using the clipboard. Try again.";
+        }
     }
 
     private async Task RestartAsync()

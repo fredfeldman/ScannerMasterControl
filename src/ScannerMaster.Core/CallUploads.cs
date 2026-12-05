@@ -68,7 +68,10 @@ public sealed record UploadTarget(
         var systems = Systems.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (systems.Length > 0 && !systems.Any(s => string.Equals(s, call.System?.Trim(), StringComparison.OrdinalIgnoreCase)))
             return false;
-        return TalkgroupFilter.Parse(Talkgroups) is not { Count: > 0 } ranges || ranges.Any(r => call.Talkgroup >= r.From && call.Talkgroup <= r.To);
+        // An empty list means every talkgroup; one that was filled in but can't be read means none (never "all" by mistake).
+        if (string.IsNullOrWhiteSpace(Talkgroups)) return true;
+        var ranges = TalkgroupFilter.Parse(Talkgroups, out var bad);
+        return bad.Count == 0 && ranges.Any(r => call.Talkgroup >= r.From && call.Talkgroup <= r.To);
     }
 
     /// <summary>What is missing before this can upload, or null when it is ready.</summary>
@@ -79,8 +82,18 @@ public sealed record UploadTarget(
         UploadKind.RdioScanner when !long.TryParse(SystemId, out _) => "needs the rdio-scanner system ID (a number)",
         UploadKind.OpenMhz when string.IsNullOrWhiteSpace(SystemId) => "needs the OpenMHz system short name",
         UploadKind.Broadcastify when !long.TryParse(SystemId, out _) => "needs the Broadcastify Calls system ID (a number)",
+        _ when TalkgroupProblem() is { } p => p,
         _ => null,
     };
+
+    private string? TalkgroupProblem()
+    {
+        if (string.IsNullOrWhiteSpace(Talkgroups)) return null;
+        TalkgroupFilter.Parse(Talkgroups, out var bad);
+        return bad.Count == 0
+            ? null
+            : $"can't read the talkgroup list ({string.Join(", ", bad.Take(3).Select(b => $"\"{b}\""))}): use decimal talkgroup numbers and ranges, e.g. 1000, 1200..1299";
+    }
 
     public string Name => Kind switch
     {
@@ -93,16 +106,20 @@ public sealed record UploadTarget(
 /// <summary>Talkgroup lists written "1000, 1200..1299, 3000-3010".</summary>
 public static class TalkgroupFilter
 {
-    public static List<(long From, long To)> Parse(string? text)
+    public static List<(long From, long To)> Parse(string? text) => Parse(text, out _);
+
+    /// <summary>The ranges written, and in <paramref name="unreadable"/> the pieces that aren't talkgroup numbers or ranges.</summary>
+    public static List<(long From, long To)> Parse(string? text, out List<string> unreadable)
     {
         var list = new List<(long, long)>();
+        unreadable = [];
         if (string.IsNullOrWhiteSpace(text)) return list;
         foreach (var part in text.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var bits = part.Split(["..", "-"], 2, StringSplitOptions.TrimEntries);
-            if (!long.TryParse(bits[0], NumberStyles.None, CultureInfo.InvariantCulture, out var from)) continue;
+            if (!long.TryParse(bits[0], NumberStyles.None, CultureInfo.InvariantCulture, out var from)) { unreadable.Add(part); continue; }
             var to = from;
-            if (bits.Length == 2 && !long.TryParse(bits[1], NumberStyles.None, CultureInfo.InvariantCulture, out to)) continue;
+            if (bits.Length == 2 && !long.TryParse(bits[1], NumberStyles.None, CultureInfo.InvariantCulture, out to)) { unreadable.Add(part); continue; }
             list.Add(from <= to ? (from, to) : (to, from));
         }
         return list;

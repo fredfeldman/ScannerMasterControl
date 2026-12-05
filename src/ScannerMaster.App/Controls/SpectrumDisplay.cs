@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -65,7 +66,8 @@ public sealed class SpectrumDisplay : FrameworkElement
     public SpectrumDisplay()
     {
         ClipToBounds = true;
-        Focusable = false;
+        // Focusable, so it can be zoomed, panned and its threshold set from the keyboard (see OnKeyDown).
+        Focusable = true;
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Render, (_, _) => Tick(), Dispatcher);
         Loaded += (_, _) => _timer.Start();
         Unloaded += (_, _) => _timer.Stop();
@@ -557,6 +559,7 @@ public sealed class SpectrumDisplay : FrameworkElement
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
+        Focus();
         if (Finder is not { } f || _drawn != f) return;
         var x = e.GetPosition(this).X;
         if (x < LeftMargin) return;
@@ -653,11 +656,58 @@ public sealed class SpectrumDisplay : FrameworkElement
         e.Handled = true;
     }
 
+    /// <summary>
+    /// Keyboard: + and − zoom around the middle, Left and Right pan, Home or Esc show the whole sweep, Up and Down move
+    /// the threshold by 1 dB.
+    /// </summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (Finder is not { } f || _drawn != f || e.Handled) return;
+        var g = f.Grid;
+        var shown = Shown(g);
+        switch (e.Key)
+        {
+            case Key.Add or Key.OemPlus:
+                Zoom(g, (shown.StartHz + shown.StopHz) / 2, 0.8);
+                break;
+            case Key.Subtract or Key.OemMinus:
+                Zoom(g, (shown.StartHz + shown.StopHz) / 2, 1.25);
+                break;
+            case Key.Left or Key.Right when View is { } v:
+            {
+                var step = v.SpanHz * 0.2 * (e.Key == Key.Left ? -1 : 1);
+                View = new FrequencyWindow(v.StartHz + step, v.StopHz + step).Within(FrequencyWindow.Of(g), MinSpan(g));
+                break;
+            }
+            case Key.Home or Key.Escape when View is not null:
+                View = null;
+                break;
+            case Key.Up or Key.Down:
+                ThresholdDb = Math.Clamp(ThresholdDb + (e.Key == Key.Up ? 1 : -1), SignalFinder.MinThresholdDb, SignalFinder.MaxThresholdDb);
+                break;
+            default:
+                return;
+        }
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
     private void Zoom(SpectrumGrid g, double atHz, double factor)
     {
         var all = FrequencyWindow.Of(g);
         var next = Shown(g).ZoomAt(atHz, factor, all, MinSpan(g));
         View = next.SpanHz >= all.SpanHz - 1 ? null : next;
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new SpectrumPeer(this);
+
+    /// <summary>Makes the spectrum visible to screen readers and UI Automation (it can take keyboard focus).</summary>
+    private sealed class SpectrumPeer(SpectrumDisplay owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override string GetClassNameCore() => nameof(SpectrumDisplay);
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Image;
+        protected override bool IsKeyboardFocusableCore() => true;
     }
 
     protected override Size MeasureOverride(Size availableSize) =>

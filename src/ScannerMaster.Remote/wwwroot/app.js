@@ -168,7 +168,11 @@ function connectEvents() {
   if (state.events) state.events.close();
   const es = new EventSource('/api/events');
   state.events = es;
-  es.addEventListener('open', () => setLink(true));
+  es.addEventListener('open', () => {
+    // Back after an outage: fetch the calls heard meanwhile (live events were missed).
+    if (state.linkDown) loadCalls();
+    setLink(true);
+  });
   es.addEventListener('scanners', (e) => {
     state.scanners = JSON.parse(e.data);
     const before = state.selected;
@@ -191,6 +195,11 @@ function setLink(up) {
   const link = $('#link');
   link.className = 'link ' + (up ? 'up' : 'down');
   link.title = up ? 'Live' : 'Reconnecting…';
+  link.setAttribute('aria-label', link.title);
+  state.linkDown = !up;
+  // Phones don't show tooltips: say it in a banner, and grey out controls that can't reach the scanner.
+  $('#offline').hidden = up;
+  document.body.classList.toggle('offline', !up);
 }
 
 // ------------------------------------------------------------------ rendering
@@ -426,6 +435,11 @@ async function startListening() {
   // Created in the click so mobile browsers allow sound.
   const live = { id: s.id, abort: new AbortController(), ctx: new AudioCtx(), next: -1 };
   live.ctx.resume().catch(() => {});
+  // Phones suspend audio when locked or switched away; say so rather than show "Live" in silence.
+  live.ctx.addEventListener('statechange', () => {
+    if (state.live !== live) return;
+    setListenUi(true, live.ctx.state === 'running' ? 'Live' : 'Paused by the phone: tap anywhere on the page to resume');
+  });
   state.live = live;
   setListenUi(true, 'Connecting…');
   let res;
@@ -513,9 +527,24 @@ async function loadCalls() {
   } catch { /* shown elsewhere */ }
 }
 
+// The phone woke or the tab came back: resume live audio the browser paused. Some phones only allow it from a
+// tap, so any tap on the page tries too.
+function resumeLive() {
+  if (state.live && state.live.ctx.state !== 'running') state.live.ctx.resume().catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeLive(); });
+document.addEventListener('pointerdown', resumeLive);
+
+let filteredReload = 0;
 function onCall(call) {
   const s = current();
-  if (!s || call.scanner !== s.name || state.filter) return;
+  if (!s || call.scanner !== s.name) return;
+  if (state.filter) {
+    // The server applies the filter: fetch again (at most every 2 s) instead of dropping new calls.
+    clearTimeout(filteredReload);
+    filteredReload = setTimeout(loadCalls, 2000);
+    return;
+  }
   state.calls.unshift(call);
   state.calls.length = Math.min(state.calls.length, MAX_CALLS);
   renderCalls(call.id);
@@ -523,9 +552,13 @@ function onCall(call) {
 
 function renderCalls(newId) {
   const list = $('#calls');
+  // Keep keyboard / screen-reader focus on the same call's button across the rebuild.
+  const focusedId = document.activeElement && list.contains(document.activeElement)
+    ? document.activeElement.closest('li')?.dataset.id : undefined;
   list.replaceChildren();
   for (const c of state.calls) {
     const li = el('li', 'call' + (c.id === newId ? ' new' : ''));
+    li.dataset.id = String(c.id);
     const play = el('button', 'play' + (state.playingId === c.id ? ' playing' : ''), state.playingId === c.id ? '■' : '▶');
     play.disabled = !c.hasAudio;
     play.setAttribute('aria-label', state.playingId === c.id ? 'Stop' : 'Play recording');
@@ -541,6 +574,7 @@ function renderCalls(newId) {
     list.append(li);
   }
   $('#calls-empty').hidden = state.calls.length > 0;
+  if (focusedId) list.querySelector(`li[data-id="${focusedId}"] button`)?.focus();
 }
 
 const player = $('#player');
