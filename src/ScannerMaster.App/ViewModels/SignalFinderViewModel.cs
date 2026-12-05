@@ -919,9 +919,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _s.ThresholdDb = ThresholdDb;
         _s.ToolsFolder = ToolsFolder;
         _s.CsvFile = CsvFile;
-        if (Source.Key == "hackrf-native") _s.HackRfSerial = Device?.Serial ?? "";
-        if (Source.Key == "bladerf") _s.BladeRfSerial = Device?.Serial ?? "";
-        if (Source.Key == "rtl-native") _s.RtlSdrSerial = Device?.Serial ?? "";
+        // "First one found" as the only choice means no radio is plugged in right now: keep the one picked before.
+        if (!(Device == AnyDevice && Devices.Count <= 1))
+        {
+            if (Source.Key == "hackrf-native") _s.HackRfSerial = Device?.Serial ?? "";
+            if (Source.Key == "bladerf") _s.BladeRfSerial = Device?.Serial ?? "";
+            if (Source.Key == "rtl-native") _s.RtlSdrSerial = Device?.Serial ?? "";
+        }
         _app.Save();
     }
 

@@ -177,6 +177,13 @@ public class CallUploadTests : IDisposable
         Assert.NotNull((t with { Talkgroups = "1000, TG1200" }).Problem());
         Assert.Null(t.Problem());
 
+        // Spaces round the dash or dots still read as one range.
+        var spaced = t with { Talkgroups = "1000, 1200 - 1299; 1400 .. 1410" };
+        Assert.Null(spaced.Problem());
+        Assert.True(spaced.Wants(Call(1250)));
+        Assert.True(spaced.Wants(Call(1405)));
+        Assert.False(spaced.Wants(Call(1350)));
+
         Assert.Null(UploadCall.From("s", _wav, DateTimeOffset.Now, null, "Sys", null, null, null, 0));    // conventional
         Assert.Null(UploadCall.From("s", null, DateTimeOffset.Now, null, "Sys", "1234", null, null, 0));   // not recorded
         Assert.Equal(1234, UploadCall.From("s", _wav, DateTimeOffset.Now, null, "Sys", " 01234", null, "x", 0)!.Talkgroup);

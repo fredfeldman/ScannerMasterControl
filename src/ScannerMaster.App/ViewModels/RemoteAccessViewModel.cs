@@ -53,6 +53,7 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
 
     partial void OnPortChanged(int value)
     {
+        if (value == _app.Remote.Port) return;   // unchanged, or put back after a bad entry: no restart needed
         if (value is < 1024 or > 65535)
         {
             Status = $"The port must be between 1024 and 65535; still using {_app.Remote.Port}.";

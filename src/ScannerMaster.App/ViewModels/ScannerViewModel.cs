@@ -119,6 +119,16 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             _ui.BeginInvoke(() => Name = old);
             return;
         }
+        // Calls from a scanner removed earlier may still be logged under the new name; renaming would mix them in.
+        int already;
+        try { already = _log.Count(trimmed); } catch (Exception ex) { AppLog.Error("Counting calls for the new name failed", ex); already = 0; }
+        if (already > 0 && System.Windows.MessageBox.Show(
+                $"The call log already has {already:N0} call(s) under \"{trimmed}\", from a scanner removed earlier.\n\nRename anyway? Those calls will show in this scanner's log together with its own.",
+                "Rename scanner", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning) != System.Windows.MessageBoxResult.Yes)
+        {
+            _ui.BeginInvoke(() => Name = old);
+            return;
+        }
         _settings.Name = trimmed;
         _app.Save();
         try

@@ -568,7 +568,7 @@ public sealed partial class FrequencyListsViewModel : ObservableObject
         }
     }
 
-    private bool CanImportFromCard() => SelectedCard is not null && SelectedCardList is not null;
+    private bool CanImportFromCard() => SelectedCard is not null && SelectedCardList is not null && !CardBusy;
 
     [RelayCommand(CanExecute = nameof(CanImportFromCard))]
     private void ImportFromCard()

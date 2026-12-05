@@ -114,6 +114,7 @@ public static class TalkgroupFilter
         var list = new List<(long, long)>();
         unreadable = [];
         if (string.IsNullOrWhiteSpace(text)) return list;
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*(\.\.|-)\s*", "$1");   // "1200 - 1299" reads as one range
         foreach (var part in text.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var bits = part.Split(["..", "-"], 2, StringSplitOptions.TrimEntries);

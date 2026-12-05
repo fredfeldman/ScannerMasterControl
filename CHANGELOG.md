@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **Typing a bad port for remote access no longer signs phones out.** Putting the old port back used to restart the remote server.
+- **The signal finder remembers your radio when it's unplugged.** Clicking Refresh with no radio found used to forget the one you picked.
+- **Talkgroup ranges with spaces work for uploads.** "1200 - 1299" used to stop every upload for that target.
+- **Renaming a scanner to the name of one removed earlier asks first,** because the old scanner's calls would show in its log.
+- **Import from card waits for a backup, restore or write to finish.**
+
 ## 1.30.0 (2026-12-05)
 
 ### Safer
