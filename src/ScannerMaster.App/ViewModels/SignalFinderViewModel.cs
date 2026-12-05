@@ -384,6 +384,35 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     partial void OnThresholdDbChanged(double value)
     {
         if (Finder is { } f) f.Settings = f.Settings with { ThresholdDb = (float)value };
+        if (_s.ThresholdDb != value)
+        {
+            _s.ThresholdDb = value;
+            _app.Save();
+        }
+        // The list follows at once: signals whose peak isn't that far above the floor are hidden.
+        ApplyFilter();
+    }
+
+    /// <summary>Signals found that the threshold now hides (their peak is less than it above the noise floor).</summary>
+    [ObservableProperty] private int _belowThreshold;
+
+    public string BelowThresholdText => BelowThreshold == 0 ? "" : $"{BelowThreshold} below threshold";
+
+    partial void OnBelowThresholdChanged(int value) => OnPropertyChanged(nameof(BelowThresholdText));
+
+    private bool HasNoise() => Finder is not null;
+
+    /// <summary>Sets the threshold from the noise seen so far (about four times how far the noise wanders, 6 dB at least).</summary>
+    [RelayCommand(CanExecute = nameof(HasNoise))]
+    private void AutoThreshold()
+    {
+        if (Finder?.SuggestThreshold() is not { } t)
+        {
+            Status = "Sweep for a few seconds first, so there is noise to measure.";
+            return;
+        }
+        ThresholdDb = t;
+        Status = $"Threshold set to {t:0} dB from the noise seen so far.";
     }
 
     public IReadOnlyList<double> BinChoices { get; } = [2.5, 5, 6.25, 10, 12.5, 25, 50, 100, 250, 1000];
@@ -396,7 +425,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     public bool IsIdle => !IsRunning && !IsRepeating;
 
     /// <summary>The running finder; the spectrum view draws from its grid.</summary>
-    [ObservableProperty] private SignalFinder? _finder;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AutoThresholdCommand))] private SignalFinder? _finder;
 
     [ObservableProperty] private string _status = "Choose a source and a range, then Start.";
     [ObservableProperty] private string _summary = "";
@@ -1497,7 +1526,11 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         HasLookups = _all.Any(r => r.Reference.Length > 0);
         HasClassified = _all.Any(r => r.Classified.Length > 0);
         var rows = Comparing is null ? _all : _all.Concat(_ghosts).OrderBy(r => r.ChannelHz).ToList();
-        var wanted = rows.Where(r => (!NewOnly || r.Info.Status == CandidateStatus.New)
+        // Signals from this sweep whose peak isn't the threshold above the floor are hidden (not "gone" ones from a comparison).
+        bool Strong(CandidateRow r) => _ghosts.Contains(r) || r.Info.SnrDb <= 0 || r.Info.SnrDb >= ThresholdDb;
+        BelowThreshold = rows.Count(r => !Strong(r));
+        var wanted = rows.Where(r => Strong(r)
+                                  && (!NewOnly || r.Info.Status == CandidateStatus.New)
                                   && (!HideIgnored || r.Info.Status != CandidateStatus.Ignored)
                                   && (!ChangesOnly || Comparing is null || r.Change.Length > 0)
                                   && Wanted(r)).ToList();

@@ -26,8 +26,6 @@ public sealed record NamedChannel(long Hz, string Name);
 /// </summary>
 public sealed partial class BandPlan
 {
-    private static readonly Lazy<BandPlan> Us = new(() => new BandPlan("United States", UsSegments, UsPresets, BuildNamed()));
-
     public static BandPlan UnitedStates => Us.Value;
 
     public BandPlan(string name, IEnumerable<BandSegment> segments, IEnumerable<BandPreset> presets, IEnumerable<NamedChannel> channels)
@@ -51,6 +49,8 @@ public sealed partial class BandPlan
     [
         new("CB", 26_965_000, 27_405_000, 10_000, "AM", "CB", 26_965_000),
         new("VHF low", 30_000_000, 49_990_000, 5_000, "NFM", "VHF low band"),
+        new("6 m SSB/CW", 50_000_000, 50_300_000, 1_000, "USB", "Amateur 6 m weak signal"),
+        new("6 m amateur", 50_000_000, 54_000_000, 5_000, "FM", "Amateur 6 m"),
         new("FM broadcast", 87_900_000, 107_900_000, 200_000, "WFM", "FM broadcast", 87_900_000),
         new("Aircraft", 108_000_000, 136_991_667, 8_333, "AM", "Aviation", 108_000_000),
         new("Military air", 225_000_000, 399_975_000, 25_000, "AM", "Military aviation"),
@@ -83,7 +83,12 @@ public sealed partial class BandPlan
         new("MURS 151-155 MHz", 151_000_000, 155_000_000),
         new("2 m amateur 144-148 MHz", 144_000_000, 148_000_000),
         new("VHF low 30-50 MHz", 30_000_000, 50_000_000),
+        new("Military air 225-400 MHz", 225_000_000, 400_000_000),
+        new("6 m amateur 50-54 MHz", 50_000_000, 54_000_000),
     ];
+
+    // Declared after the arrays it uses, so they are set first.
+    private static readonly Lazy<BandPlan> Us = new(() => new BandPlan("United States", UsSegments, UsPresets, BuildNamed()));
 
     /// <summary>The most specific segment (the narrowest one) that holds <paramref name="hz"/>.</summary>
     public BandSegment? SegmentFor(long hz) =>

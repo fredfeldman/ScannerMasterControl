@@ -77,10 +77,14 @@
                 <Button Content="Edit…" Command="{Binding EditBandPlansCommand}" Margin="4,0,0,0" AutomationProperties.Name="Edit band plans"
                         ToolTip="Open the band plan folder (the first time, a copy of the United States plan is put there to start from)" />
                 <TextBlock Text="Threshold" VerticalAlignment="Center" Margin="12,0,6,0" />
-                <Slider Width="110" Minimum="4" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding ThresholdDb}"
-                        VerticalAlignment="Center" AutomationProperties.Name="Threshold dB above the noise floor"
-                        ToolTip="How far above the noise floor a signal must be to count" />
+                <Slider Width="130" Minimum="3" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5"
+                        Value="{Binding ThresholdDb}" VerticalAlignment="Center" AutomationProperties.Name="Threshold dB above the noise floor"
+                        ToolTip="How far above the noise floor a signal must be to count. The dashed pink line on the spectrum shows it; drag the line, or use the arrow keys here. The list follows at once." />
                 <TextBlock Text="{Binding ThresholdDb, StringFormat={}{0:0} dB}" VerticalAlignment="Center" Margin="6,0,0,0" MinWidth="36" />
+                <Button Content="Auto" Command="{Binding AutoThresholdCommand}" Margin="2,0,0,0" AutomationProperties.Name="Set the threshold from the noise"
+                        ToolTip="Set the threshold from the noise seen so far: about four times how far the noise wanders, 6 dB at least" />
+                <TextBlock Text="{Binding BelowThresholdText}" VerticalAlignment="Center" Margin="8,0,0,0" Opacity="0.7"
+                           ToolTip="Signals already found whose peak is now under the threshold. They come back if you lower it." />
                 <Button Content="Reset max hold" Command="{Binding ResetMaxHoldCommand}" Margin="12,0,0,0" />
                 <Button Content="Sweep this range" Command="{Binding SweepViewCommand}" Margin="6,0,0,0"
                         ToolTip="Sweep just the part of the spectrum you've zoomed to (restarts a running sweep)" />
@@ -142,7 +146,7 @@
 
             <Border Grid.Row="0" CornerRadius="4" ClipToBounds="True">
                 <controls:SpectrumDisplay Finder="{Binding Finder}" Candidates="{Binding Candidates}" Selected="{Binding SelectedCandidate}"
-                                          KnownChannels="{Binding KnownChannels}" View="{Binding SpectrumView}"
+                                          KnownChannels="{Binding KnownChannels}" View="{Binding SpectrumView}" ThresholdDb="{Binding ThresholdDb}"
                                           AutomationProperties.Name="Spectrum and waterfall"
                                           ToolTip="Blue: latest sweep. Green: average. Orange: max hold. Marks along the top are found signals (green new, blue already in a list, grey ignored); click one to select it. Ticks on the frequency axis are your own channels. Zoom with the wheel, a double-click or by dragging across a range; right-click for the whole sweep." />
             </Border>

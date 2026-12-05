@@ -37,6 +37,21 @@ public class BandPlanRegionTests
         Assert.Equal(name, BandPlan.BuiltIn.Single(p => p.Name == plan).ChannelName(hz));
 
     [Fact]
+    public void Every_plan_offers_military_air_and_6_m()
+    {
+        foreach (var plan in BandPlan.BuiltIn)
+        {
+            Assert.Contains(plan.Presets, p => p.StartHz == 225_000_000 && p.StopHz == 400_000_000);
+            Assert.Contains(plan.Presets, p => p.StartHz == 50_000_000 && p.Name.StartsWith("6 m"));
+            Assert.Equal("Military air", plan.SegmentFor(243_000_000)?.Name);
+            Assert.Equal("6 m amateur", plan.SegmentFor(51_500_000)?.Name);
+            Assert.Equal("6 m SSB/CW", plan.SegmentFor(50_125_000)?.Name);
+            Assert.Equal(50_125_000, plan.Snap(50_125_400));
+        }
+        Assert.Equal(52_525_000, BandPlan.UnitedStates.Snap(52_526_000));   // 6 m FM calling
+    }
+
+    [Fact]
     public void European_rasters_snap_to_their_own_channels()
     {
         var uk = BandPlan.UnitedKingdom;

@@ -30,6 +30,8 @@ public sealed class SpectrumDisplay : FrameworkElement
     private static readonly Pen AveragePen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x6B)), 1));
     private static readonly Pen MaxPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xB5, 0x47)), 1));
     private static readonly Pen SelectedPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0x60)), 1));
+    private static readonly Brush ThresholdBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0x6E, 0xC7)));
+    private static readonly Pen ThresholdPen = Frozen(new Pen(ThresholdBrush, 1.2) { DashStyle = new DashStyle([6, 4], 0) });
     private static readonly Pen CursorPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)), 1) { DashStyle = DashStyles.Dash });
     private static readonly Brush LabelBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xA8, 0xB0, 0xBA)));
     private static readonly Brush NewBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x6B)));
@@ -105,6 +107,19 @@ public sealed class SpectrumDisplay : FrameworkElement
     {
         get => (IReadOnlyList<NamedChannel>?)GetValue(KnownChannelsProperty);
         set => SetValue(KnownChannelsProperty, value);
+    }
+
+    public static readonly DependencyProperty ThresholdDbProperty = DependencyProperty.Register(nameof(ThresholdDb), typeof(double), typeof(SpectrumDisplay),
+        new FrameworkPropertyMetadata(10.0, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
+
+    /// <summary>
+    /// How far above the noise floor a signal must be to count. Drawn as a dashed line along the noise floor, which
+    /// can be dragged up and down.
+    /// </summary>
+    public double ThresholdDb
+    {
+        get => (double)GetValue(ThresholdDbProperty);
+        set => SetValue(ThresholdDbProperty, value);
     }
 
     public static readonly DependencyProperty ViewProperty = DependencyProperty.Register(nameof(View), typeof(FrequencyWindow?), typeof(SpectrumDisplay),
@@ -373,6 +388,18 @@ public sealed class SpectrumDisplay : FrameworkElement
         DrawTrace(dc, ReduceRange(_average, columns, from, to), AveragePen, r);
         DrawTrace(dc, ReduceRange(_latest, columns, from, to), LatestPen, r);
 
+        // The threshold: the noise floor plus the threshold, dashed, with its value at the right-hand end.
+        _floorColumns = FloorColumns(f, view, columns);
+        var threshold = (float)ThresholdDb;
+        DrawTrace(dc, _floorColumns.Select(v => v + threshold).ToArray(), ThresholdPen, r);
+        var lastFloor = _floorColumns.LastOrDefault(v => !float.IsNaN(v));
+        if (!float.IsNaN(lastFloor) && _floorColumns.Length > 0)
+        {
+            var label = Text($"threshold {ThresholdDb:0} dB{(_thresholdDrag ? "" : " · drag to change")}", 10, ThresholdBrush);
+            var y = Math.Clamp(YOf(lastFloor + threshold, r) - label.Height - 1, r.Top, r.Bottom - label.Height);
+            dc.DrawText(label, new Point(r.Right - label.Width - 4, y));
+        }
+
         // The user's own channels, ticked up from the axis; named when there's room.
         if (KnownChannels is { Count: > 0 } known)
         {
@@ -471,7 +498,54 @@ public sealed class SpectrumDisplay : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         _mouse = e.GetPosition(this);
+        if (_thresholdDrag)
+        {
+            SetThresholdFrom(_mouse.Value);
+            return;
+        }
         if (_dragFrom is { } a && Math.Abs(_mouse.Value.X - a) > 4) _dragging = true;
+        Cursor = _dragFrom is null && NearThreshold(_mouse.Value) ? Cursors.SizeNS : null;
+        InvalidateVisual();
+    }
+
+    // ------------------------------------------------------------------ threshold line
+
+    private float[] _floorColumns = [];
+    private bool _thresholdDrag;
+    private float _dragFloor = float.NaN;
+
+    /// <summary>The noise floor under each screen column of the range shown (NaN where nothing was seen yet).</summary>
+    private static float[] FloorColumns(SignalFinder f, FrequencyWindow view, int columns)
+    {
+        var floor = new float[columns];
+        lock (f.SyncRoot)
+            for (var x = 0; x < columns; x++)
+                floor[x] = f.Grid.FloorAt(view.StartHz + (x + 0.5) / columns * view.SpanHz);
+        return floor;
+    }
+
+    private float FloorUnder(Point p)
+    {
+        var r = SpectrumRect;
+        var x = (int)Math.Floor(p.X - r.Left);
+        return x >= 0 && x < _floorColumns.Length ? _floorColumns[x] : float.NaN;
+    }
+
+    /// <summary>Whether the point is on (within 5 pixels of) the threshold line.</summary>
+    private bool NearThreshold(Point p)
+    {
+        var r = SpectrumRect;
+        if (Finder is null || p.X < r.Left || p.Y < r.Top || p.Y > r.Bottom) return false;
+        var floor = FloorUnder(p);
+        return !float.IsNaN(floor) && Math.Abs(YOf(floor + (float)ThresholdDb, r) - p.Y) <= 5;
+    }
+
+    private void SetThresholdFrom(Point p)
+    {
+        if (float.IsNaN(_dragFloor)) return;
+        var r = SpectrumRect;
+        var db = _lo + (r.Bottom - p.Y) / r.Height * (_hi - _lo);
+        ThresholdDb = Math.Clamp(Math.Round(db - _dragFloor), SignalFinder.MinThresholdDb, SignalFinder.MaxThresholdDb);
         InvalidateVisual();
     }
 
@@ -486,6 +560,15 @@ public sealed class SpectrumDisplay : FrameworkElement
         if (Finder is not { } f || _drawn != f) return;
         var x = e.GetPosition(this).X;
         if (x < LeftMargin) return;
+        if (e.ClickCount == 1 && NearThreshold(e.GetPosition(this)))
+        {
+            // Drag the threshold line up or down, measured from the noise floor where it was picked up.
+            _dragFloor = FloorUnder(e.GetPosition(this));
+            _thresholdDrag = true;
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
         if (e.ClickCount == 2)
         {
             // Double-click: zoom in four times around the point.
@@ -502,6 +585,14 @@ public sealed class SpectrumDisplay : FrameworkElement
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
+        if (_thresholdDrag)
+        {
+            _thresholdDrag = false;
+            ReleaseMouseCapture();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         var from = _dragFrom;
         var dragged = _dragging;
         _dragFrom = null;

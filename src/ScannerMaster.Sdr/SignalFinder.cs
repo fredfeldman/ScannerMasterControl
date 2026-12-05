@@ -216,6 +216,36 @@ public sealed class SignalFinder
         }
     }
 
+    /// <summary>The lowest and highest threshold offered.</summary>
+    public const float MinThresholdDb = 3, MaxThresholdDb = 40;
+
+    /// <summary>
+    /// A threshold that suits the noise seen so far: how far the latest sweep's bins wander from the noise floor
+    /// (a robust spread, so signals don't count), times four, but at least 6 dB. Null until enough has been swept.
+    /// Smoothed sources (rtl_power, long averages) get a low threshold; raw, jumpy ones a higher one.
+    /// </summary>
+    public float? SuggestThreshold()
+    {
+        lock (_lock)
+        {
+            var g = Grid;
+            var d = new List<float>(g.Length);
+            for (var i = 0; i < g.Length; i++)
+            {
+                var v = g.Latest[i];
+                if (float.IsNaN(v)) continue;
+                var floor = g.FloorAt(g.StartHz + (i + 0.5) * g.BinHz);
+                if (!float.IsNaN(floor)) d.Add(v - floor);
+            }
+            if (d.Count < 50) return null;
+            d.Sort();
+            var median = d[d.Count / 2];
+            var dev = d.Select(x => MathF.Abs(x - median)).Order().ElementAt(d.Count / 2);
+            var sigma = 1.4826f * dev;
+            return Math.Clamp(MathF.Round(Math.Max(6, 4 * sigma)), MinThresholdDb, MaxThresholdDb);
+        }
+    }
+
     /// <summary>Forgets every candidate (the spectrum display carries on).</summary>
     public void ClearCandidates()
     {

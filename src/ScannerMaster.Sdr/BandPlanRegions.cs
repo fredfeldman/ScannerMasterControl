@@ -7,11 +7,6 @@ namespace ScannerMaster.Sdr;
 /// </summary>
 public sealed partial class BandPlan
 {
-    private static readonly Lazy<BandPlan> Ca = new(() => new BandPlan("Canada", CanadaSegments, CanadaPresets, CanadaNamed()));
-    private static readonly Lazy<BandPlan> Uk = new(() => new BandPlan("United Kingdom", UkSegments, UkPresets, UkNamed()));
-    private static readonly Lazy<BandPlan> Eu = new(() => new BandPlan("Europe (CEPT)", EuropeSegments, EuropePresets, EuropeNamed()));
-    private static readonly Lazy<BandPlan> Au = new(() => new BandPlan("Australia", AustraliaSegments, AustraliaPresets, AustraliaNamed()));
-
     public static BandPlan Canada => Ca.Value;
     public static BandPlan UnitedKingdom => Uk.Value;
     public static BandPlan Europe => Eu.Value;
@@ -26,6 +21,8 @@ public sealed partial class BandPlan
     [
         new("CB", 26_965_000, 27_405_000, 10_000, "AM", "CB", 26_965_000),
         new("VHF low", 30_000_000, 49_990_000, 5_000, "NFM", "VHF low band"),
+        new("6 m SSB/CW", 50_000_000, 50_300_000, 1_000, "USB", "Amateur 6 m weak signal"),
+        new("6 m amateur", 50_000_000, 54_000_000, 5_000, "FM", "Amateur 6 m"),
         new("FM broadcast", 87_900_000, 107_900_000, 200_000, "WFM", "FM broadcast", 87_900_000),
         new("Aircraft", 108_000_000, 136_991_667, 8_333, "AM", "Aviation", 108_000_000),
         new("Military air", 225_000_000, 399_975_000, 25_000, "AM", "Military aviation"),
@@ -56,6 +53,8 @@ public sealed partial class BandPlan
         new("FRS/GMRS 462-468 MHz", 462_000_000, 468_000_000),
         new("2 m amateur 144-148 MHz", 144_000_000, 148_000_000),
         new("VHF low 30-50 MHz", 30_000_000, 50_000_000),
+        new("Military air 225-400 MHz", 225_000_000, 400_000_000),
+        new("6 m amateur 50-54 MHz", 50_000_000, 54_000_000),
     ];
 
     private static List<NamedChannel> CanadaNamed()
@@ -75,6 +74,8 @@ public sealed partial class BandPlan
     private static readonly BandSegment[] EuropeSegments =
     [
         new("CB", 26_965_000, 27_405_000, 10_000, "FM", "CB (CEPT)", 26_965_000),
+        new("6 m SSB/CW", 50_000_000, 50_300_000, 1_000, "USB", "Amateur 6 m weak signal"),
+        new("6 m amateur", 50_000_000, 52_000_000, 10_000, "FM", "Amateur 6 m"),
         new("FM broadcast", 87_500_000, 108_000_000, 100_000, "WFM", "FM broadcast", 87_500_000),
         new("Aircraft", 108_000_000, 136_991_667, 8_333, "AM", "Aviation", 108_000_000),
         new("2 m amateur", 144_000_000, 146_000_000, 12_500, "FM", "Amateur 2 m"),
@@ -99,6 +100,7 @@ public sealed partial class BandPlan
         new("2 m amateur 144-146 MHz", 144_000_000, 146_000_000),
         new("70 cm amateur 430-440 MHz", 430_000_000, 440_000_000),
         new("Military air 225-400 MHz", 225_000_000, 400_000_000),
+        new("6 m amateur 50-52 MHz", 50_000_000, 52_000_000),
     ];
 
     private static List<NamedChannel> EuropeNamed()
@@ -114,7 +116,6 @@ public sealed partial class BandPlan
         .. EuropeSegments,
         new("UK CB", 27_601_250, 27_991_250, 10_000, "FM", "CB (UK)", 27_601_250),
         new("4 m amateur", 70_000_000, 70_500_000, 12_500, "FM", "Amateur 4 m"),
-        new("6 m amateur", 50_000_000, 52_000_000, 10_000, "FM", "Amateur 6 m"),
     ];
 
     private static readonly BandPreset[] UkPresets =
@@ -135,6 +136,8 @@ public sealed partial class BandPlan
     private static readonly BandSegment[] AustraliaSegments =
     [
         new("CB", 26_965_000, 27_405_000, 10_000, "AM", "27 MHz CB", 26_965_000),
+        new("6 m SSB/CW", 50_000_000, 50_300_000, 1_000, "USB", "Amateur 6 m weak signal"),
+        new("6 m amateur", 50_000_000, 54_000_000, 5_000, "FM", "Amateur 6 m"),
         new("FM broadcast", 87_500_000, 108_000_000, 100_000, "WFM", "FM broadcast", 87_500_000),
         new("Aircraft", 108_000_000, 137_000_000, 25_000, "AM", "Aviation", 108_000_000),
         new("2 m amateur", 144_000_000, 148_000_000, 12_500, "FM", "Amateur 2 m"),
@@ -155,6 +158,8 @@ public sealed partial class BandPlan
         new("UHF 400-520 MHz", 400_000_000, 520_000_000),
         new("2 m amateur 144-148 MHz", 144_000_000, 148_000_000),
         new("70 cm amateur 420-450 MHz", 420_000_000, 450_000_000),
+        new("Military air 225-400 MHz", 225_000_000, 400_000_000),
+        new("6 m amateur 50-54 MHz", 50_000_000, 54_000_000),
     ];
 
     private static List<NamedChannel> AustraliaNamed()
@@ -192,4 +197,10 @@ public sealed partial class BandPlan
         for (var ch = 60; ch <= 88; ch++) Add(ch, 156_025_000 + (ch - 60) * 50_000L);
         return list;
     }
+
+    // Declared after the arrays they use, so those are set first.
+    private static readonly Lazy<BandPlan> Ca = new(() => new BandPlan("Canada", CanadaSegments, CanadaPresets, CanadaNamed()));
+    private static readonly Lazy<BandPlan> Uk = new(() => new BandPlan("United Kingdom", UkSegments, UkPresets, UkNamed()));
+    private static readonly Lazy<BandPlan> Eu = new(() => new BandPlan("Europe (CEPT)", EuropeSegments, EuropePresets, EuropeNamed()));
+    private static readonly Lazy<BandPlan> Au = new(() => new BandPlan("Australia", AustraliaSegments, AustraliaPresets, AustraliaNamed()));
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Signal finder
+- **Military air 225-400 MHz** and **6 m amateur** are now in the **Band** list for every built-in band plan (50-54 MHz in the Americas and Australia, 50-52 MHz in Europe and the UK). Signals found from 50.0 to 50.3 MHz are taken as SSB/CW on a 1 kHz raster, and the rest of 6 m as FM.
+- **The threshold is easier to set:**
+  - It is drawn on the spectrum as a dashed pink line along the noise floor, so you can see which peaks clear it. Drag the line up or down to change it.
+  - The list follows at once, both ways. Raising it hides signals already found whose peak is under it, and the count shows beside the slider; lowering it brings them back. Before, a change only applied to new sweeps.
+  - **Auto** sets it from the noise seen so far: about four times how far the noise wanders, 6 dB at least. Smoothed sources get a low threshold, jumpy ones a higher one.
+  - The slider now goes from 3 to 40 dB, and the setting is saved as soon as it changes.
+
 ## 1.28.0 (2026-12-05)
 
 ### Talkgroup and unit names, and alerts
