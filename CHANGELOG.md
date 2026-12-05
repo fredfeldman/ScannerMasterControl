@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.29.0 (2026-12-05)
 
 ### Signal finder
 - **Military air 225-400 MHz** and **6 m amateur** are now in the **Band** list for every built-in band plan (50-54 MHz in the Americas and Australia, 50-52 MHz in Europe and the UK). Signals found from 50.0 to 50.3 MHz are taken as SSB/CW on a 1 kHz raster, and the rest of 6 m as FM.
