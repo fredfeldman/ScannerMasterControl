@@ -16,7 +16,7 @@ public sealed class AppLogTests : IDisposable
         var report = AppLog.Crash("test", new InvalidOperationException("boom"));
 
         var daily = Assert.Single(Directory.GetFiles(_dir, "app-*.log"));
-        var text = File.ReadAllText(daily);
+        var text = ReadShared(daily);
         Assert.Contains("INFO  hello", text);
         Assert.Contains("WARN  careful", text);
         Assert.Contains("ERROR Unhandled exception (test)", text);
@@ -42,6 +42,17 @@ public sealed class AppLogTests : IDisposable
 
         Assert.False(File.Exists(old));
         Assert.True(File.Exists(fresh));
+    }
+
+    /// <summary>
+    /// Reads a log while other tests, running at the same time, may be appending to it (AppLog is shared by the
+    /// whole test run): File.ReadAllText would fail with "in use by another process" if one writes just then.
+    /// </summary>
+    private static string ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     public void Dispose()
