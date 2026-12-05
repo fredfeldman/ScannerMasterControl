@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.28.0 (2026-12-05)
 
 ### Talkgroup and unit names, and alerts
 - A new **Talkgroups & units** tab names talkgroup and unit IDs. Names show on the display mirror, in the call logs and in the web remote. An ID can be a range (1000..1099), and an entry can be limited to one system.
