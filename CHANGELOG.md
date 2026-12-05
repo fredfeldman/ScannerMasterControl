@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.30.1 (2026-12-05)
 
 ### Fixes
 - **Typing a bad port for remote access no longer signs phones out.** Putting the old port back used to restart the remote server.
