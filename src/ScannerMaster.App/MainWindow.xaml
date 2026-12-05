@@ -26,6 +26,12 @@
         <DataTemplate DataType="{x:Type vm:AprsViewModel}">
             <views:AprsView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:IdsViewModel}">
+            <views:IdsView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:UploadsViewModel}">
+            <views:UploadsView />
+        </DataTemplate>
     </Window.Resources>
 
     <TabControl ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" Padding="0">
@@ -45,6 +51,12 @@
                         </DataTemplate>
                         <DataTemplate DataType="{x:Type vm:AprsViewModel}">
                             <TextBlock Text="APRS" />
+                        </DataTemplate>
+                        <DataTemplate DataType="{x:Type vm:IdsViewModel}">
+                            <TextBlock Text="Talkgroups &amp; units" />
+                        </DataTemplate>
+                        <DataTemplate DataType="{x:Type vm:UploadsViewModel}">
+                            <TextBlock Text="Uploads" />
                         </DataTemplate>
                         <DataTemplate DataType="{x:Type vm:ScannerViewModel}">
                             <StackPanel Orientation="Horizontal">

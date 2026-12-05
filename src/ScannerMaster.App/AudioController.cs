@@ -32,6 +32,63 @@ public sealed class AudioController : IAsyncDisposable
 
     public bool IsActive => _cts is not null;
 
+    private readonly List<Action<ReadOnlyMemory<byte>, int>> _taps = [];
+    private Action<ReadOnlyMemory<byte>>? _tapHandler;
+
+    /// <summary>
+    /// Passes the audio, as 16-bit mono PCM blocks and their sample rate, to <paramref name="onAudio"/> (on the audio
+    /// thread) until the handle is disposed; it carries on across the source restarting. Null when audio is off.
+    /// </summary>
+    public IDisposable? Tap(Action<ReadOnlyMemory<byte>, int> onAudio)
+    {
+        if (!IsActive) return null;
+        lock (_taps) _taps.Add(onAudio);
+        return new TapHandle(this, onAudio);
+    }
+
+    private sealed class TapHandle(AudioController owner, Action<ReadOnlyMemory<byte>, int> onAudio) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner._taps) owner._taps.Remove(onAudio);
+        }
+    }
+
+    private void HookTaps(IAudioSource source)
+    {
+        var format = source.Format;
+        _tapHandler = data =>
+        {
+            Action<ReadOnlyMemory<byte>, int>[] taps;
+            lock (_taps)
+            {
+                if (_taps.Count == 0) return;
+                taps = [.. _taps];
+            }
+            var mono = format.Channels == 2 && format.BitsPerSample == 16 ? Downmix(data.Span) : data;
+            if (format.BitsPerSample != 16) return;
+            foreach (var tap in taps)
+            {
+                try { tap(mono, format.SampleRate); }
+                catch (Exception) { /* a browser gone away mid-write; its handle is disposed separately */ }
+            }
+        };
+        source.DataAvailable += _tapHandler;
+    }
+
+    private static byte[] Downmix(ReadOnlySpan<byte> stereo)
+    {
+        var frames = stereo.Length / 4;
+        var mono = new byte[frames * 2];
+        for (var k = 0; k < frames; k++)
+        {
+            var l = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(stereo[(4 * k)..]);
+            var r = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(stereo[(4 * k + 2)..]);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(mono.AsSpan(2 * k), (short)((l + r) / 2));
+        }
+        return mono;
+    }
+
     public void Start(Func<IAudioSource> factory, string recordingFolder, bool record, bool listen, bool decodeAprs = false)
     {
         _decodeAprs = decodeAprs;
@@ -153,6 +210,7 @@ public sealed class AudioController : IAsyncDisposable
     private void Attach(IAudioSource source)
     {
         _source = source;
+        HookTaps(source);
         if (_record) _recorder = NewRecorder(source);
         if (_listen) _monitor = TryCreateMonitor(source);
         if (_decodeAprs) _aprs = TryCreateAprs(source);
@@ -160,6 +218,8 @@ public sealed class AudioController : IAsyncDisposable
 
     private void Detach()
     {
+        if (_source is not null && _tapHandler is not null) _source.DataAvailable -= _tapHandler;
+        _tapHandler = null;
         DetachRecorder();
         _monitor?.Dispose();
         _monitor = null;

@@ -59,7 +59,7 @@ public sealed partial class SignalFinderViewModel
             Status = ex.Message;
             return;
         }
-        if (!TryBuildSweep(out var gains, out _)) gains = new SweepSettings(rows[0].ChannelHz, rows[0].ChannelHz + 1, 10_000, LnaDb, VgaDb, Amp);
+        if (!TryBuildSweep(out var gains, out _)) gains = new SweepSettings(rows[0].ChannelHz, rows[0].ChannelHz + 1, 10_000, LnaDb, VgaDb, Amp, IsRtl ? Ppm : 0);
 
         using var cts = new CancellationTokenSource();
         _classifyCts = cts;
@@ -167,6 +167,7 @@ public sealed partial class SignalFinderViewModel
         "hackrf" => new ToolIqSource(SweepTool.HackrfSweep, NullIfEmpty(ToolsFolder)),
         "bladerf" => new BladeRfIqSource(Device?.Serial, NullIfEmpty(ToolsFolder)),
         "rtl" => new ToolIqSource(SweepTool.RtlPower, NullIfEmpty(ToolsFolder)),
+        "rtl-native" => new ScannerMaster.Sdr.RtlSdr.RtlSdrIqSource(Device?.Serial, NullIfEmpty(ToolsFolder)),
         "sim" => new SimulatedIqSource(_simulated ?? NewSimulatedScanner(), TryBuildSweep(out var s, out _) ? s : null),
         _ => throw new IOException("Classify records from the SDR, so choose a HackRF, bladeRF or RTL-SDR (or Simulated) as the source. A recorded sweep or soapy_power can't record samples."),
     };

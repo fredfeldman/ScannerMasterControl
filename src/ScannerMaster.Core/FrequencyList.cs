@@ -316,7 +316,7 @@ public sealed class FrequencyList
     };
 
     /// <summary>Minimal RFC 4180 reader: quotes, doubled quotes, commas and newlines inside quotes.</summary>
-    private static IEnumerable<List<string>> ParseCsv(TextReader r)
+    public static IEnumerable<List<string>> ParseCsv(TextReader r)
     {
         var row = new List<string>();
         var field = new StringBuilder();

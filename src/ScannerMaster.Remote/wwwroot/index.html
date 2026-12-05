@@ -68,7 +68,12 @@
             <div class="lcd-foot"><span id="state" class="lcd-dim small"></span><span id="rec" class="badge rec" hidden>REC</span></div>
           </div>
 
-          <div class="card levels">
+          <div class="card live">
+            <button id="listen" class="listen" aria-pressed="false">▶ Listen live</button>
+            <span id="listen-state" class="dim small" role="status" aria-live="polite"></span>
+          </div>
+
+          <div class="card levels control-only">
             <label for="volume">Volume</label>
             <input id="volume" type="range" min="0" max="29" step="1">
             <output id="volume-out" for="volume"></output>
@@ -77,7 +82,19 @@
             <output id="squelch-out" for="squelch"></output>
           </div>
 
-          <div class="card keys" id="keys">
+          <form class="card tune control-only" id="tune-form" autocomplete="off">
+            <label for="tune-mhz">Tune</label>
+            <input id="tune-mhz" type="text" inputmode="decimal" placeholder="MHz, e.g. 154.43" aria-label="Frequency in MHz" required>
+            <select id="tune-mode" aria-label="Modulation">
+              <option value="">Auto</option><option>FM</option><option>NFM</option><option>WFM</option><option>FMB</option>
+              <option>AM</option><option>USB</option><option>LSB</option><option>CW</option>
+            </select>
+            <button type="submit" class="primary">Go</button>
+          </form>
+
+          <p id="listen-only" class="dim small center" hidden>Signed in to listen only: the scanner's controls are hidden.</p>
+
+          <div class="card keys control-only" id="keys">
             <p class="hint dim">Tap = press · hold = long press</p>
             <div class="grid3">
               <button class="key" data-key="A">System</button>

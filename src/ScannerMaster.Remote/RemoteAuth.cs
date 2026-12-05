@@ -8,7 +8,8 @@ namespace ScannerMaster.Remote;
 /// <summary>
 /// Access-code login with cookie sessions. Codes are compared in constant time. An address is
 /// locked out for a minute after <see cref="MaxFailures"/> wrong codes in five minutes.
-/// Changing the code ends every session.
+/// Changing a code ends every session. An optional second, listen-only code signs in to a session that can see,
+/// hear and play back, but not press keys, change levels or tune.
 /// </summary>
 public sealed class RemoteAuth
 {
@@ -21,16 +22,20 @@ public sealed class RemoteAuth
     // No 0/O, 1/I/L: easy to read off a screen and type on a phone.
     private const string Alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _sessions = new();
+    private readonly ConcurrentDictionary<string, Session> _sessions = new();
     private readonly ConcurrentDictionary<IPAddress, Failures> _failures = new();
     private readonly Func<DateTimeOffset> _now;
     private byte[] _code;
+    private byte[] _listenCode = [];
 
-    public RemoteAuth(string accessCode, Func<DateTimeOffset>? clock = null)
+    public RemoteAuth(string accessCode, Func<DateTimeOffset>? clock = null, string? listenCode = null)
     {
         _now = clock ?? (() => DateTimeOffset.UtcNow);
         _code = Normalize(accessCode);
+        _listenCode = Normalize(listenCode ?? "");
     }
+
+    private sealed record Session(DateTimeOffset Expires, bool CanControl);
 
     public static string NewAccessCode(int length = 8) =>
         new(Enumerable.Range(0, length).Select(_ => Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)]).ToArray());
@@ -42,14 +47,26 @@ public sealed class RemoteAuth
         _sessions.Clear();
     }
 
-    public int ActiveSessions => _sessions.Count(kv => kv.Value > _now());
+    /// <summary>Sets the listen-only code (empty for none) and signs out the sessions it opened.</summary>
+    public void SetListenCode(string? code)
+    {
+        Volatile.Write(ref _listenCode, Normalize(code ?? ""));
+        foreach (var kv in _sessions.Where(kv => !kv.Value.CanControl).ToList()) _sessions.TryRemove(kv.Key, out _);
+    }
+
+    public int ActiveSessions => _sessions.Count(kv => kv.Value.Expires > _now());
 
     public enum LoginOutcome { Ok, Wrong, LockedOut }
 
     /// <summary>On success returns a new session token for the cookie.</summary>
-    public LoginOutcome TryLogin(IPAddress? remote, string? code, out string? token, out TimeSpan retryAfter)
+    public LoginOutcome TryLogin(IPAddress? remote, string? code, out string? token, out TimeSpan retryAfter) =>
+        TryLogin(remote, code, out token, out retryAfter, out _);
+
+    /// <summary>On success returns a new session token, and whether it may control the scanners (false: listen only).</summary>
+    public LoginOutcome TryLogin(IPAddress? remote, string? code, out string? token, out TimeSpan retryAfter, out bool canControl)
     {
         token = null;
+        canControl = false;
         retryAfter = TimeSpan.Zero;
         var key = remote ?? IPAddress.None;
         var now = _now();
@@ -62,11 +79,16 @@ public sealed class RemoteAuth
 
         var given = Normalize(code ?? "");
         var expected = Volatile.Read(ref _code);
-        if (expected.Length > 0 && CryptographicOperations.FixedTimeEquals(given, expected))
+        var listen = Volatile.Read(ref _listenCode);
+        // Compare with both, always, so the time taken doesn't tell which one matched.
+        var isFull = expected.Length > 0 && CryptographicOperations.FixedTimeEquals(given, expected);
+        var isListen = listen.Length > 0 && CryptographicOperations.FixedTimeEquals(given, listen);
+        if (isFull || isListen)
         {
             _failures.TryRemove(key, out _);
             token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-            _sessions[token] = now + SessionLifetime;
+            canControl = isFull;
+            _sessions[token] = new Session(now + SessionLifetime, canControl);
             return LoginOutcome.Ok;
         }
 
@@ -84,11 +106,15 @@ public sealed class RemoteAuth
 
     public bool IsValid(string? token)
     {
-        if (string.IsNullOrEmpty(token) || !_sessions.TryGetValue(token, out var expires)) return false;
-        if (expires > _now()) return true;
+        if (string.IsNullOrEmpty(token) || !_sessions.TryGetValue(token, out var session)) return false;
+        if (session.Expires > _now()) return true;
         _sessions.TryRemove(token, out _);
         return false;
     }
+
+    /// <summary>The session may press keys, change levels and tune (it signed in with the main code).</summary>
+    public bool CanControl(string? token) =>
+        IsValid(token) && _sessions.TryGetValue(token!, out var session) && session.CanControl;
 
     public void Logout(string? token)
     {

@@ -57,6 +57,9 @@ public sealed class RemoteSettings
     public bool Enabled { get; set; }
     public int Port { get; set; } = ScannerMaster.Remote.RemoteServer.DefaultPort;
     public string AccessCode { get; set; } = "";
+
+    /// <summary>A second code that can watch and listen but not control; empty = none.</summary>
+    public string ListenCode { get; set; } = "";
 }
 
 public sealed class WindowPlacement
@@ -84,6 +87,10 @@ public sealed class SignalFinderSettings
     public string CsvFile { get; set; } = "";
     public string HackRfSerial { get; set; } = "";
     public string BladeRfSerial { get; set; } = "";
+    public string RtlSdrSerial { get; set; } = "";
+
+    /// <summary>The RTL-SDR's frequency correction in ppm (native and rtl_power / rtl_sdr).</summary>
+    public int RtlPpm { get; set; }
     public List<long> IgnoredHz { get; set; } = [];
 
     /// <summary>The band plan file name (without .json), or empty for the built-in United States plan.</summary>
@@ -119,6 +126,10 @@ public sealed class SignalFinderSettings
     public double SdrVolume { get; set; } = 70;
     public bool SdrRecord { get; set; }
 
+    /// <summary>Listen with the SDR: the filter width ("Auto" or e.g. "2.4 kHz") and broadcast FM's 50 µs de-emphasis.</summary>
+    public string SdrFilter { get; set; } = "Auto";
+    public bool SdrDeemphasis50 { get; set; }
+
     /// <summary>Which group of tools under the spectrum is shown: saved sweeps, the SDR, or identify.</summary>
     public int ToolsTab { get; set; }
 }
@@ -127,6 +138,30 @@ public sealed class SignalFinderSettings
 /// The RadioReference account used to look found signals up. The password and API key are kept encrypted for
 /// this Windows user (<see cref="Secret"/>); on another PC or account they can't be read and must be entered again.
 /// </summary>
+/// <summary>The APRS tab's iGate: passes packets heard on the air to APRS-IS.</summary>
+public sealed class AprsSettings
+{
+    public bool IGate { get; set; }
+    public string Callsign { get; set; } = "";
+    public string Server { get; set; } = ScannerMaster.Aprs.AprsIsGate.DefaultServer;
+    public int Port { get; set; } = ScannerMaster.Aprs.AprsIsGate.DefaultPort;
+
+    /// <summary>The iGate's position for its own beacon ("41.5, -72.75"); empty = no beacon.</summary>
+    public string Position { get; set; } = "";
+}
+
+/// <summary>One place finished calls are uploaded to; the API key is kept encrypted (see <see cref="Secret"/>).</summary>
+public sealed class UploadTargetSettings
+{
+    public ScannerMaster.Core.UploadKind Kind { get; set; }
+    public bool Enabled { get; set; } = true;
+    public string Url { get; set; } = "";
+    public string ProtectedApiKey { get; set; } = "";
+    public string SystemId { get; set; } = "";
+    public string Systems { get; set; } = "";
+    public string Talkgroups { get; set; } = "";
+}
+
 public sealed class RadioReferenceSettings
 {
     public string Username { get; set; } = "";
@@ -146,6 +181,22 @@ public sealed class RadioReferenceSettings
     public bool SkipEncrypted { get; set; }
 }
 
+/// <summary>Alerts for watched talkgroups and units (the IDs themselves are in ids.json).</summary>
+public sealed class IdAlertSettings
+{
+    public bool AlertSound { get; set; } = true;
+
+    /// <summary>The same ID alerts again only after this many minutes.</summary>
+    public int RepeatMinutes { get; set; } = 5;
+}
+
+/// <summary>Automatic deletion of old recordings; 0 switches a limit off.</summary>
+public sealed class RecordingCleanupSettings
+{
+    public int MaxDays { get; set; }
+    public double MaxGb { get; set; }
+}
+
 public sealed class AppSettings
 {
     public List<ScannerSettings> Scanners { get; set; } = [];
@@ -160,6 +211,14 @@ public sealed class AppSettings
     public SignalFinderSettings SignalFinder { get; set; } = new();
 
     public RadioReferenceSettings RadioReference { get; set; } = new();
+
+    public IdAlertSettings Ids { get; set; } = new();
+
+    public RecordingCleanupSettings Cleanup { get; set; } = new();
+
+    public List<UploadTargetSettings> Uploads { get; set; } = [];
+
+    public AprsSettings Aprs { get; set; } = new();
 
     // Phase 2/3 single-scanner fields, read once and moved into Scanners[0].
     public string? SerialPort { get; set; }

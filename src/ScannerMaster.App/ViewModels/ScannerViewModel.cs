@@ -73,7 +73,11 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _sticky = new StickyCalls(_stickyCallLog, TimeSpan.FromSeconds(_stickyHangSeconds));
 
         _tracker.CallStarted += OnCallStarted;
-        _tracker.CallUpdated += c => _liveCall?.Apply(_sticky.Update(c));
+        _tracker.CallUpdated += c =>
+        {
+            _liveCall?.Apply(_sticky.Update(c));
+            CheckWatch(c);
+        };
         _tracker.CallEnded += OnCallEnded;
         _audio.StatusChanged += s => AudioStatus = s;
         _audio.AprsDecoded += d => _ui.BeginInvoke(() => OnAprsDecoded(d));
@@ -605,8 +609,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         SystemName = call.System?.Name ?? "";
         DepartmentName = call.Department?.Index is null ? "" : call.Department?.Name ?? "";
         ChannelName = call.ChannelName ?? (call.IsReceiving ? "(unknown channel)" : "Scanning…");
-        TalkgroupText = call.TalkgroupId is { } tg ? $"TGID {tg}" : "";
-        UnitText = call.UnitIdValue is { } uid ? $"UID {uid}" : "";
+        TalkgroupText = call.TalkgroupId is { } tg ? $"TGID {IdBook.Default.Label(IdKind.Talkgroup, tg, call.System?.Name)}" : "";
+        UnitText = call.UnitIdValue is { } uid ? $"UID {IdBook.Default.Label(IdKind.Unit, uid, call.System?.Name)}" : "";
         ServiceType = call.ServiceType ?? "";
         FrequencyText = call.FrequencyHz is { } hz ? $"{hz / 1e6:F5} MHz {call.Modulation}".TrimEnd() : "";
         SiteText = call.Site?.Name is { } site ? $"Site: {site}" : "";
@@ -735,6 +739,14 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         ExecuteCommandAsync(UnidenCommands.Key(key, longPress ? KeyMode.Long : KeyMode.Press),
             $"Remote {(longPress ? "long-press" : "key")} {Describe(key)}");
 
+    /// <summary>Holds the scanner on a frequency from the web remote (QSH; the modulation only goes to bridged scanners).</summary>
+    public Task<(bool Ok, string Message)> RemoteTuneAsync(long hz, string? modulation) =>
+        ExecuteCommandAsync(UnidenCommands.QuickSearchHold(hz, IsSdsFamily ? null : modulation),
+            $"Remote tune {hz / 1e6:0.0000} MHz{(modulation is null ? "" : " " + modulation)}");
+
+    /// <summary>The scanner's audio for the web remote; null when it has no audio source running.</summary>
+    public IDisposable? TapAudio(Action<ReadOnlyMemory<byte>, int> onAudio) => _audio.Tap(onAudio);
+
     public Task<(bool Ok, string Message)> RemoteLevelAsync(string kind, int value)
     {
         // Hold off slider updates from the status stream briefly, as for a local change.
@@ -797,8 +809,46 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         _sticky.HangTime = TimeSpan.FromSeconds(seconds);
     }
 
+    /// <summary>Raised (on the UI thread) when a call's talkgroup or unit is one the user watches; once per ID per call.</summary>
+    public event Action<ScannerViewModel, CallRecord, IReadOnlyList<IdEntry>>? WatchHeard;
+
+    /// <summary>The user asked to name or watch a call's talkgroup or unit: kind, ID, system, and whether to watch it.</summary>
+    public event Action<IdKind, string, string?, bool>? AddId;
+
+    private readonly HashSet<string> _watchAlerted = [];
+
+    private void CheckWatch(CallRecord call)
+    {
+        var hits = IdBook.Default.AlertsFor(call.TalkgroupId, call.UnitId, call.System)
+            .Where(h => _watchAlerted.Add(h.Key + "|" + (h.Kind == IdKind.Talkgroup ? call.TalkgroupId : call.UnitId)))
+            .ToList();
+        if (hits.Count > 0) WatchHeard?.Invoke(this, call, hits);
+    }
+
+    /// <summary>The selected row of the call log (for its menu).</summary>
+    [ObservableProperty,
+     NotifyCanExecuteChangedFor(nameof(NameUnitCommand), nameof(WatchUnitCommand), nameof(NameTalkgroupCommand), nameof(WatchTalkgroupCommand))]
+    private RecentCall? _selectedCall;
+
+    private bool HasUnit() => !string.IsNullOrWhiteSpace(SelectedCall?.Call.UnitId);
+    private bool HasTalkgroup() => !string.IsNullOrWhiteSpace(SelectedCall?.Call.TalkgroupId);
+
+    [RelayCommand(CanExecute = nameof(HasUnit))]
+    private void NameUnit() => AddId?.Invoke(IdKind.Unit, SelectedCall!.Call.UnitId!, SelectedCall.Call.System, false);
+
+    [RelayCommand(CanExecute = nameof(HasUnit))]
+    private void WatchUnit() => AddId?.Invoke(IdKind.Unit, SelectedCall!.Call.UnitId!, SelectedCall.Call.System, true);
+
+    [RelayCommand(CanExecute = nameof(HasTalkgroup))]
+    private void NameTalkgroup() => AddId?.Invoke(IdKind.Talkgroup, SelectedCall!.Call.TalkgroupId!, SelectedCall.Call.System, false);
+
+    [RelayCommand(CanExecute = nameof(HasTalkgroup))]
+    private void WatchTalkgroup() => AddId?.Invoke(IdKind.Talkgroup, SelectedCall!.Call.TalkgroupId!, SelectedCall.Call.System, true);
+
     private void OnCallStarted(CallRecord call)
     {
+        _watchAlerted.Clear();
+        CheckWatch(call);
         var start = _sticky.Start(call);
         if (start.Closed is { } closed) LogLine(closed);
         if (start.Continues && _liveCall is not null)
@@ -1023,6 +1073,35 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             QuickKeysStatus = $"Could not read quick keys: {ex.Message}";
         }
     }
+
+    // ------------------------------------------------------------------ hold / avoid / jump from the favorites browser
+
+    private static string? HoldType(ListNode? node) =>
+        node?.Element?.Index is not null ? UnidenCommands.HoldAvoidType(node.Kind) : null;
+
+    private bool CanHoldNode(ListNode? node) => IsConnected && HoldType(node) is not null;
+
+    private bool CanJumpNode(ListNode? node) => IsConnected && HoldType(node) == "CHN";
+
+    [RelayCommand(CanExecute = nameof(CanHoldNode))]
+    private Task HoldNodeAsync(ListNode? node) =>
+        HoldType(node) is { } t ? RunCommandAsync(UnidenCommands.Hold(t, node!.Element!.Index!.Value), $"Hold on {node.Label}") : Task.CompletedTask;
+
+    [RelayCommand(CanExecute = nameof(CanHoldNode))]
+    private Task AvoidNodeAsync(ListNode? node) => AvoidAsync(node, AvoidMode.Permanent, "Avoid");
+
+    [RelayCommand(CanExecute = nameof(CanHoldNode))]
+    private Task AvoidNodeForNowAsync(ListNode? node) => AvoidAsync(node, AvoidMode.Temporary, "Avoid until power-off");
+
+    [RelayCommand(CanExecute = nameof(CanHoldNode))]
+    private Task UnavoidNodeAsync(ListNode? node) => AvoidAsync(node, AvoidMode.Stop, "Stop avoiding");
+
+    private Task AvoidAsync(ListNode? node, AvoidMode mode, string label) =>
+        HoldType(node) is { } t ? RunCommandAsync(UnidenCommands.Avoid(t, node!.Element!.Index!.Value, mode), $"{label} {node.Label}") : Task.CompletedTask;
+
+    [RelayCommand(CanExecute = nameof(CanJumpNode))]
+    private Task JumpToNodeAsync(ListNode? node) =>
+        CanJumpNode(node) ? RunCommandAsync(UnidenCommands.JumpToChannel(node!.Element!.Index!.Value), $"Jump to {node.Label}") : Task.CompletedTask;
 
     [RelayCommand]
     private async Task ToggleQuickKeyAsync(QuickKeyItem? key)

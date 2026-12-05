@@ -29,6 +29,13 @@
                              FontSize="15" ToolTip="Browsers must enter this code to sign in" />
                     <Button Content="New code" Command="{Binding NewCodeCommand}" Margin="6,0,0,0"
                             ToolTip="Make a new code and sign out every browser" />
+                    <TextBlock Text="Listen-only code" VerticalAlignment="Center" Margin="16,0,6,0" Opacity="0.8" />
+                    <TextBox Width="110" Text="{Binding ListenCode, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource LcdFont}"
+                             FontSize="15" ToolTip="A code for people who may watch and listen but not press keys, change volume or tune" />
+                    <Button Content="New" Command="{Binding NewListenCodeCommand}" Margin="6,0,0,0"
+                            ToolTip="Make a listen-only code (signs out browsers using the old one)" />
+                    <Button Content="Clear" Command="{Binding ClearListenCodeCommand}" Margin="6,0,0,0"
+                            ToolTip="Turn off the listen-only code" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding Url}" FontFamily="{StaticResource LcdFont}" FontSize="16" VerticalAlignment="Center" />
@@ -144,7 +151,22 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <TextBlock Grid.Row="2" Text="All calls" FontSize="16" FontWeight="SemiBold" Margin="0,8,0,6" />
+        <DockPanel Grid.Row="2" Margin="0,8,0,6">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" DataContext="{Binding Cleanup}" VerticalAlignment="Center">
+                <TextBlock Text="Delete recordings older than" VerticalAlignment="Center" Opacity="0.8" />
+                <TextBox Width="44" Margin="6,0" Text="{Binding MaxDays, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.Name="Delete recordings older than this many days" ToolTip="0 keeps recordings however old they are" />
+                <TextBlock Text="days, or the oldest once over" VerticalAlignment="Center" Opacity="0.8" />
+                <TextBox Width="44" Margin="6,0" Text="{Binding MaxGb, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.Name="Keep recordings under this many gigabytes" ToolTip="0 for no size limit" />
+                <TextBlock Text="GB" VerticalAlignment="Center" Opacity="0.8" />
+                <Button Content="Clean up now" Command="{Binding CleanUpNowCommand}" Margin="8,0,0,0"
+                        ToolTip="Only .wav files in the app's dated folders are deleted, never anything else in the recording folder" />
+                <TextBlock Text="{Binding Status}" Opacity="0.65" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                           TextTrimming="CharacterEllipsis" MaxWidth="320" ToolTip="{Binding Status}" />
+            </StackPanel>
+            <TextBlock Text="All calls" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
 
         <DataGrid Grid.Row="3" ItemsSource="{Binding Calls}" AutoGenerateColumns="False" IsReadOnly="True"
                   HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" RowHeaderWidth="0"

@@ -17,6 +17,8 @@ public static class SdrNative
         // hackrf-0.dll is libhackrf's name in conda-forge builds (radioconda and similar installs).
         ["hackrf"] = ["hackrf.dll", "libhackrf.dll", "hackrf-0.dll", "libhackrf.so.0", "libhackrf.dylib"],
         ["bladeRF"] = ["bladeRF.dll", "libbladeRF.dll", "libbladeRF.so.2", "libbladeRF.dylib"],
+        // rtlsdr.dll: osmocom and PothosSDR; librtlsdr.dll: RTL-SDR Blog releases and conda-forge.
+        ["rtlsdr"] = ["rtlsdr.dll", "librtlsdr.dll", "librtlsdr.so.0", "librtlsdr.dylib"],
     };
 
     private static readonly ConcurrentDictionary<string, string> Loaded = new();

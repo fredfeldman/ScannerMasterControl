@@ -158,4 +158,20 @@ public class PlainReplyTests
         Assert.Throws<ArgumentException>(() => UnidenCommands.Key("M,1"));
         Assert.Throws<ArgumentOutOfRangeException>(() => UnidenCommands.SetVolume(-1));
     }
+
+    [Fact]
+    public void Hold_avoid_and_jump_name_the_item_by_its_list_index()
+    {
+        Assert.Equal("SYS", UnidenCommands.HoldAvoidType("SYS"));
+        Assert.Equal("CHN", UnidenCommands.HoldAvoidType("TGID"));
+        Assert.Equal("CHN", UnidenCommands.HoldAvoidType("CFREQ"));
+        Assert.Null(UnidenCommands.HoldAvoidType("FL"));
+        Assert.Null(UnidenCommands.HoldAvoidType("SITE"));
+        Assert.Equal("HLD,DEPT,42", UnidenCommands.Hold("DEPT", 42));
+        Assert.Equal("AVD,CHN,7,1", UnidenCommands.Avoid("CHN", 7, AvoidMode.Permanent));
+        Assert.Equal("AVD,SYS,3,2", UnidenCommands.Avoid("SYS", 3, AvoidMode.Temporary));
+        Assert.Equal("AVD,SYS,3,3", UnidenCommands.Avoid("SYS", 3, AvoidMode.Stop));
+        Assert.Equal("JPM,SCN_MODE,1234", UnidenCommands.JumpToChannel(1234));
+        Assert.Throws<ArgumentException>(() => UnidenCommands.Hold("FL", 1));
+    }
 }

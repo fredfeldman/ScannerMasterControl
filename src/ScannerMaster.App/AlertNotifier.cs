@@ -6,8 +6,10 @@ using System.Windows.Interop;
 namespace ScannerMaster.App;
 
 /// <summary>
-/// Shows Signal finder alerts as Windows notifications through a tray icon (up only while alerts are on),
-/// flashes the taskbar button and can play a sound. Clicking the notification or the icon brings the window back.
+/// Shows alerts (Signal finder, talkgroup and unit watch) as Windows notifications through a tray icon, which is up
+/// only while some alert is switched on, flashes the taskbar button and can play a sound. Clicking the notification or
+/// the icon runs the click action of the last notification, which brings the window back on the right tab.
+/// One is shared by the whole app.
 /// Uses Shell_NotifyIcon directly, so the app needn't take in Windows Forms.
 /// </summary>
 public sealed class AlertNotifier : IDisposable
@@ -18,22 +20,22 @@ public sealed class AlertNotifier : IDisposable
     private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10;
     private const uint NIIF_INFO = 0x1, NIIF_NOSOUND = 0x10;
 
-    private readonly Action _onClick;
+    private readonly HashSet<string> _wanted = [];
+    private Action? _onClick;
     private HwndSource? _window;
     private IntPtr _hIcon;
 
-    public AlertNotifier(Action onClick) => _onClick = onClick;
+    /// <summary>Whether the tray icon (needed for notifications) is up.</summary>
+    public bool Enabled => _window is not null;
 
-    /// <summary>Puts the tray icon up (needed for notifications) or takes it down.</summary>
-    public bool Enabled
+    /// <summary>Says whether <paramref name="who"/> has alerts on; the icon is up while anyone does.</summary>
+    public void Want(string who, bool on)
     {
-        get => _window is not null;
-        set
-        {
-            if (value == Enabled) return;
-            if (value) Add();
-            else Remove();
-        }
+        if (on) _wanted.Add(who);
+        else _wanted.Remove(who);
+        if (_wanted.Count > 0 == Enabled) return;
+        if (_wanted.Count > 0) Add();
+        else Remove();
     }
 
     private void Add()
@@ -43,9 +45,9 @@ public sealed class AlertNotifier : IDisposable
         _window.AddHook(Hook);
         _hIcon = LoadIcon();
         var data = Data(NIF_MESSAGE | NIF_ICON | NIF_TIP);
-        data.szTip = "Scanner Master Control: Signal finder alerts";
+        data.szTip = "Scanner Master Control alerts";
         if (!Shell_NotifyIcon(NIM_ADD, ref data))
-            ScannerMaster.Core.AppLog.Warn("Signal finder alerts: Windows didn't accept the tray icon, so notifications won't show (the taskbar still flashes).");
+            ScannerMaster.Core.AppLog.Warn("Alerts: Windows didn't accept the tray icon, so notifications won't show (the taskbar still flashes).");
         data.uTimeoutOrVersion = 4;   // NOTIFYICON_VERSION_4
         Shell_NotifyIcon(NIM_SETVERSION, ref data);
     }
@@ -78,14 +80,18 @@ public sealed class AlertNotifier : IDisposable
         if (msg == CallbackMessage && (lParam.ToInt64() & 0xFFFF) is NIN_BALLOONUSERCLICK or WM_LBUTTONUP)
         {
             handled = true;
-            _onClick();
+            _onClick?.Invoke();
         }
         return IntPtr.Zero;
     }
 
-    /// <summary>Shows a notification; <paramref name="sound"/> plays the Windows exclamation sound with it.</summary>
-    public void Show(string title, string text, bool sound)
+    /// <summary>
+    /// Shows a notification; <paramref name="sound"/> plays the Windows exclamation sound with it, and
+    /// <paramref name="onClick"/> runs when it (or the icon) is clicked.
+    /// </summary>
+    public void Show(string title, string text, bool sound, Action? onClick = null)
     {
+        _onClick = onClick;
         if (_window is not null)
         {
             var data = Data(NIF_INFO);
@@ -93,7 +99,7 @@ public sealed class AlertNotifier : IDisposable
             // Windows keeps notification text short; the full list is in the tab's alert log.
             data.szInfo = text.Length > 255 ? text[..254] + "…" : text;
             data.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
-            if (!Shell_NotifyIcon(NIM_MODIFY, ref data)) ScannerMaster.Core.AppLog.Warn("Signal finder alerts: Windows didn't show the notification.");
+            if (!Shell_NotifyIcon(NIM_MODIFY, ref data)) ScannerMaster.Core.AppLog.Warn("Alerts: Windows didn't show the notification.");
         }
         if (sound) SystemSounds.Exclamation.Play();
         Flash();
@@ -123,7 +129,11 @@ public sealed class AlertNotifier : IDisposable
         if (info.hwnd != IntPtr.Zero) FlashWindowEx(ref info);
     }
 
-    public void Dispose() => Enabled = false;
+    public void Dispose()
+    {
+        _wanted.Clear();
+        if (Enabled) Remove();
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATA

@@ -57,8 +57,13 @@
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsTool, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
                     <TextBlock Text="Gain" VerticalAlignment="Center" Margin="0,0,6,0"
                                Visibility="{Binding IsHackrf, Converter={StaticResource InverseBoolToVis}}" />
-                    <TextBox Width="40" Text="{Binding LnaDb}" AutomationProperties.Name="Gain dB" ToolTip="Receiver gain in dB. bladeRF: about -15 to 60, start near 30. RTL-SDR and SoapySDR: the device's overall gain."
+                    <TextBox Width="40" Text="{Binding LnaDb}" AutomationProperties.Name="Gain dB" ToolTip="Receiver gain in dB. bladeRF: about -15 to 60, start near 30. RTL-SDR: 0 for automatic, or about 1-50. SoapySDR: the device's overall gain."
                              Visibility="{Binding IsHackrf, Converter={StaticResource InverseBoolToVis}}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsRtl, Converter={StaticResource BoolToVis}}" Margin="12,0,0,0">
+                    <TextBlock Text="PPM" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox Width="44" Text="{Binding Ppm}" AutomationProperties.Name="Frequency correction in ppm"
+                             ToolTip="The dongle's frequency correction in parts per million. Tune to a known signal (a NOAA weather station or a pager) and change this until it sits on its frequency. TCXO dongles (RTL-SDR Blog V3 and V4) are usually 0-2." />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsCsv, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="CSV file" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -221,6 +226,28 @@
                             <Slider Width="90" Minimum="0" Maximum="100" Value="{Binding SdrVolume}" VerticalAlignment="Center" AutomationProperties.Name="SDR volume" />
                             <CheckBox Content="Record" IsChecked="{Binding SdrRecord}" VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.Name="Record SDR audio"
                                       ToolTip="Save each transmission heard as a WAV file, in the SDR folder inside the scanner tab's recordings folder. The newest becomes the signal's clip (Play clip)." />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,0,0,4">
+                            <TextBlock Text="Filter" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <ComboBox Width="90" ItemsSource="{Binding SdrFilters}" SelectedItem="{Binding SdrFilter}" AutomationProperties.Name="SDR filter width"
+                                      ToolTip="The channel filter's width. Auto: 16 kHz for FM, 10 kHz AM, 200 kHz broadcast FM, 2.7 kHz SSB, 500 Hz CW. Narrower cuts noise and neighbours; too narrow distorts." />
+                            <TextBlock Text="Fine tune" VerticalAlignment="Center" Margin="12,0,6,0" />
+                            <Button Content="&#x2212;" Command="{Binding SdrFineDownCommand}" MinWidth="28" Padding="4,2" AutomationProperties.Name="Tune down"
+                                    ToolTip="Tune down 10 Hz (SSB, CW) or 500 Hz" />
+                            <TextBox Width="62" Margin="4,0" Text="{Binding SdrFineHz, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Fine tuning in Hz"
+                                     ToolTip="Hz above (or below, negative) the signal's channel. Use it for SSB voices that sound too high or low, or a station off its channel." />
+                            <Button Content="+" Command="{Binding SdrFineUpCommand}" MinWidth="28" Padding="4,2" AutomationProperties.Name="Tune up"
+                                    ToolTip="Tune up 10 Hz (SSB, CW) or 500 Hz" />
+                            <TextBlock Text="Hz" VerticalAlignment="Center" Margin="4,0,0,0" />
+                            <Button Content="0" Command="{Binding SdrFineResetCommand}" MinWidth="28" Padding="4,2" Margin="4,0,0,0" AutomationProperties.Name="Back to the channel" />
+                            <TextBlock Text="Tone squelch" VerticalAlignment="Center" Margin="12,0,6,0" />
+                            <TextBox Width="90" Text="{Binding SdrToneSquelch, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Tone squelch"
+                                     ToolTip="FM: hear only transmissions with this CTCSS tone (100.0) or DCS code (DCS 023). Empty to hear all. The tone heard shows beside it." />
+                            <TextBlock Text="{Binding SdrTone}" VerticalAlignment="Center" Margin="6,0,0,0" MinWidth="80"
+                                       AutomationProperties.Name="Tone heard" ToolTip="The CTCSS tone or DCS code under the FM signal being heard" />
+                            <TextBlock Text="De-emphasis" VerticalAlignment="Center" Margin="12,0,6,0" />
+                            <ComboBox Width="140" ItemsSource="{Binding SdrDeemphasisChoices}" SelectedItem="{Binding SdrDeemphasis}" AutomationProperties.Name="Broadcast FM de-emphasis"
+                                      ToolTip="Broadcast FM only: 75 µs in North and South America and South Korea, 50 µs everywhere else. The wrong one sounds dull or harsh." />
                         </WrapPanel>
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                             <TextBlock Text="Scan with SDR" VerticalAlignment="Center" Margin="0,0,8,0" />

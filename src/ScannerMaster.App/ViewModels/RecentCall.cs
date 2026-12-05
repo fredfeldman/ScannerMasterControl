@@ -1,5 +1,6 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using ScannerMaster.Core;
 using Uniden.Session;
 
 namespace ScannerMaster.App.ViewModels;
@@ -40,14 +41,18 @@ public sealed partial class RecentCall : ObservableObject
 
     partial void OnIsHangingChanged(bool value) => OnPropertyChanged(nameof(HasAudio));
 
+    /// <summary>The call as last applied.</summary>
+    public CallRecord Call { get; private set; } = null!;
+
     public void Apply(CallRecord call, string? audioPath = null, bool hanging = false)
     {
+        Call = call;
         System = call.System ?? "";
         Department = call.Department ?? "";
         Channel = call.Channel ?? "(unknown)";
-        Talkgroup = call.TalkgroupId ?? "";
+        Talkgroup = IdBook.Default.Label(IdKind.Talkgroup, call.TalkgroupId, call.System);
         Service = call.ServiceType ?? "";
-        Unit = call.UnitId ?? "";
+        Unit = IdBook.Default.Label(IdKind.Unit, call.UnitId, call.System);
         Rssi = call.MaxRssi is { } r ? $"{r} dBm" : "";
         if (audioPath is not null) AudioPath = audioPath;
         IsLive = call.End is null;

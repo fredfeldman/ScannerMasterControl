@@ -10,6 +10,35 @@ internal sealed class FakeBackend : IRemoteBackend
 {
     public List<(string Id, string Key, bool Long)> Keys { get; } = [];
     public List<(string Id, string Kind, int Value)> Levels { get; } = [];
+    public List<(string Id, long Hz, string? Mode)> Tunes { get; } = [];
+
+    /// <summary>Who is listening to scanner abc's audio now.</summary>
+    public List<Action<ReadOnlyMemory<byte>, int>> AudioTaps { get; } = [];
+
+    public Task<RemoteResult> TuneAsync(string scannerId, long hz, string? modulation)
+    {
+        lock (Tunes) Tunes.Add((scannerId, hz, modulation));
+        return Task.FromResult(RemoteResult.Success("QSH,OK"));
+    }
+
+    public IDisposable? ListenToAudio(string scannerId, Action<ReadOnlyMemory<byte>, int> onAudio)
+    {
+        if (scannerId != "abc") return null;
+        lock (AudioTaps) AudioTaps.Add(onAudio);
+        return new Unsubscribe(() => { lock (AudioTaps) AudioTaps.Remove(onAudio); });
+    }
+
+    public void SendAudio(byte[] pcm, int rate)
+    {
+        Action<ReadOnlyMemory<byte>, int>[] taps;
+        lock (AudioTaps) taps = [.. AudioTaps];
+        foreach (var t in taps) t(pcm, rate);
+    }
+
+    private sealed class Unsubscribe(Action action) : IDisposable
+    {
+        public void Dispose() => action();
+    }
     public string? RecordingPath { get; set; }
 
     public static RemoteScanner Scanner(string id, string name, bool rx = false) => new(
@@ -49,6 +78,7 @@ internal sealed class FakeBackend : IRemoteBackend
 public sealed class RemoteServerTests : IAsyncLifetime
 {
     private const string Code = "ABCD2345";
+    private const string ListenCode = "LSTN6789";
     private readonly FakeBackend _backend = new();
     private RemoteServer _server = null!;
     private readonly CookieContainer _cookies = new();
@@ -56,7 +86,7 @@ public sealed class RemoteServerTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _server = new RemoteServer(_backend, Code, port: 0, loopbackOnly: true);
+        _server = new RemoteServer(_backend, Code, port: 0, loopbackOnly: true, listenCode: ListenCode);
         await _server.StartAsync();
         _http = NewClient(_cookies);
     }
@@ -118,6 +148,74 @@ public sealed class RemoteServerTests : IAsyncLifetime
         Assert.Equal(["SDS200", "Simulator"], scanners.EnumerateArray().Select(s => s.GetProperty("name").GetString()));
         Assert.Equal("abc", scanners[0].GetProperty("id").GetString());
         Assert.Equal(3, scanners[0].GetProperty("signalBars").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_listen_only_code_can_look_and_listen_but_not_control()
+    {
+        var login = await _http.PostAsJsonAsync("api/login", new { code = ListenCode });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.False((await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("control").GetBoolean());
+        Assert.False((await _http.GetFromJsonAsync<JsonElement>("api/me")).GetProperty("control").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("api/scanners")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("api/calls")).StatusCode);
+
+        var key = await _http.SendAsync(Post("api/scanners/abc/key", new { key = "M" }));
+        Assert.Equal(HttpStatusCode.Forbidden, key.StatusCode);
+        Assert.Contains("listening only", await key.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.SendAsync(Post("api/scanners/abc/level", new { kind = "volume", value = 5 }))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.SendAsync(Post("api/scanners/abc/tune", new { mhz = 154.43 }))).StatusCode);
+        Assert.Empty(_backend.Keys);
+        Assert.Empty(_backend.Levels);
+        Assert.Empty(_backend.Tunes);
+
+        // Changing the listen code signs those sessions out; the main code's stay.
+        _server.Auth.SetListenCode("");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.GetAsync("api/scanners")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Tune_holds_the_scanner_on_a_frequency()
+    {
+        await LoginAsync();
+        Assert.True((await _http.GetFromJsonAsync<JsonElement>("api/me")).GetProperty("control").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await _http.SendAsync(Post("api/scanners/abc/tune", new { mhz = 154.43, mode = "nfm" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.SendAsync(Post("api/scanners/abc/tune", new { mhz = 121.5, mode = "Auto" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.SendAsync(Post("api/scanners/abc/tune", new { mhz = 99999 }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.SendAsync(Post("api/scanners/abc/tune", new { mhz = 154.43, mode = "XYZ" }))).StatusCode);
+        Assert.Equal([("abc", 154_430_000L, (string?)"NFM"), ("abc", 121_500_000L, null)], _backend.Tunes);
+    }
+
+    [Fact]
+    public async Task Live_audio_streams_in_frames_until_the_browser_stops()
+    {
+        await LoginAsync(ListenCode);   // listening is allowed with either code
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("api/scanners/def/live")).StatusCode);
+
+        using var response = await _http.GetAsync("api/scanners/abc/live", HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var body = await response.Content.ReadAsStreamAsync();
+        for (var i = 0; i < 50 && _backend.AudioTaps.Count == 0; i++) await Task.Delay(20);
+        Assert.Single(_backend.AudioTaps);
+        Assert.Equal(1, _server.AudioListeners);
+
+        _backend.SendAudio([1, 0, 2, 0, 3, 0], 16_000);
+        var frame = new byte[14];
+        var got = 0;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (got < frame.Length) got += await body.ReadAsync(frame.AsMemory(got), timeout.Token);
+        Assert.Equal(16_000, BitConverter.ToInt32(frame, 0));
+        Assert.Equal(6, BitConverter.ToInt32(frame, 4));
+        Assert.Equal(new byte[] { 1, 0, 2, 0, 3, 0 }, frame[8..]);
+
+        body.Dispose();
+        response.Dispose();
+        for (var i = 0; i < 100 && _backend.AudioTaps.Count > 0; i++)
+        {
+            _backend.SendAudio([0, 0], 16_000);   // the server notices the browser has gone when it next writes
+            await Task.Delay(30);
+        }
+        Assert.Empty(_backend.AudioTaps);
     }
 
     [Fact]

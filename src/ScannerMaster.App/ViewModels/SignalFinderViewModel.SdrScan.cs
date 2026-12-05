@@ -92,7 +92,7 @@ public sealed partial class SignalFinderViewModel
             ResumeHeldSweep();
             return;
         }
-        if (!TryBuildSweep(out var gains, out _)) gains = new SweepSettings(rows[0].ChannelHz, rows[0].ChannelHz + 1, 10_000, LnaDb, VgaDb, Amp);
+        if (!TryBuildSweep(out var gains, out _)) gains = new SweepSettings(rows[0].ChannelHz, rows[0].ChannelHz + 1, 10_000, LnaDb, VgaDb, Amp, IsRtl ? Ppm : 0);
 
         var channels = rows.Select(r => new ScanChannel(r.ChannelHz, ModeFor(SdrMode, r), r.Name.Length > 0 ? r.Name : "")).ToList();
         var scanner = new SdrScanner(channels, iq.SampleRate) { SquelchDb = Math.Max(SdrSquelchDb, 3), Hold = SdrHold, PriorityHz = _priorityHz };

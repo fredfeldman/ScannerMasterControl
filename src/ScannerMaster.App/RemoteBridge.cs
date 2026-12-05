@@ -41,6 +41,12 @@ public sealed class RemoteBridge : IRemoteBackend, IDisposable
     public Task<RemoteResult> SetLevelAsync(string scannerId, string kind, int value) =>
         RunAsync(scannerId, vm => vm.RemoteLevelAsync(kind, value));
 
+    public Task<RemoteResult> TuneAsync(string scannerId, long hz, string? modulation) =>
+        RunAsync(scannerId, vm => vm.RemoteTuneAsync(hz, modulation));
+
+    public IDisposable? ListenToAudio(string scannerId, Action<ReadOnlyMemory<byte>, int> onAudio) =>
+        _ui.Invoke(() => _main.Scanners.FirstOrDefault(s => s.Settings.Id == scannerId)?.TapAudio(onAudio));
+
     public IReadOnlyList<RemoteCall> GetCalls(string? scanner, string? filter, int limit) =>
         _log.Query(filter, limit, scanner: scanner).Select(c => ToRemote(c.Id, c.Scanner, c.Call, c.AudioPath)).ToList();
 
@@ -67,7 +73,7 @@ public sealed class RemoteBridge : IRemoteBackend, IDisposable
 
     private static RemoteCall ToRemote(long id, string scanner, CallRecord c, string? audio) => new(
         id, scanner, c.Start, c.Duration?.TotalSeconds is { } secs ? Math.Round(secs, 1) : null,
-        c.Channel ?? "", c.TalkgroupId ?? "", c.UnitId ?? "", c.Department ?? "", c.ServiceType ?? "", c.MaxRssi,
+        c.Channel ?? "", IdBook.Default.Label(IdKind.Talkgroup, c.TalkgroupId, c.System), IdBook.Default.Label(IdKind.Unit, c.UnitId, c.System), c.Department ?? "", c.ServiceType ?? "", c.MaxRssi,
         audio is not null && File.Exists(audio));
 
     private void OnScannersCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)

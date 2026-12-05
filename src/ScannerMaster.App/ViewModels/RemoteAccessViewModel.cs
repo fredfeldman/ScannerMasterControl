@@ -28,6 +28,7 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
         _backend = backend;
         _port = app.Remote.Port;
         _accessCode = app.Remote.AccessCode;
+        _listenCode = app.Remote.ListenCode;
         _enabled = app.Remote.Enabled;
         if (_enabled) _ = StartAsync();
         else Status = "Off. Turn on to control your scanners from a phone, tablet or another PC on this network.";
@@ -36,6 +37,7 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
     [ObservableProperty] private bool _enabled;
     [ObservableProperty] private int _port;
     [ObservableProperty] private string _accessCode;
+    [ObservableProperty] private string _listenCode;
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private string _url = "";
     [ObservableProperty] private string _otherUrls = "";
@@ -69,6 +71,22 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
         await Task.CompletedTask;
     }
 
+    /// <summary>Makes a listen-only code (watch and hear, no control) and signs out browsers using the old one.</summary>
+    [RelayCommand]
+    private void NewListenCode() => SetListenCode(RemoteAuth.NewAccessCode());
+
+    [RelayCommand]
+    private void ClearListenCode() => SetListenCode("");
+
+    private void SetListenCode(string code)
+    {
+        ListenCode = code;
+        _app.Remote.ListenCode = code;
+        _app.Save();
+        _server?.Auth.SetListenCode(code);
+        AppLog.Info(code.Length == 0 ? "Remote listen-only code removed" : "Remote listen-only code changed");
+    }
+
     [RelayCommand]
     private void OpenInBrowser()
     {
@@ -94,7 +112,7 @@ public sealed partial class RemoteAccessViewModel : ObservableObject, IAsyncDisp
         _busy = true;
         try
         {
-            var server = new RemoteServer(_backend, AccessCode, Port);
+            var server = new RemoteServer(_backend, AccessCode, Port, listenCode: ListenCode);
             server.Log += m => AppLog.Info(m);
             await server.StartAsync();
             _server = server;

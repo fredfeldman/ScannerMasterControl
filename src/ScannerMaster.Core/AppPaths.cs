@@ -26,6 +26,9 @@ public static class AppPaths
 
     public static string CallLogFile => Path.Combine(DataFolder, "calls.db");
 
+    /// <summary>Talkgroup and unit ID names and watch alerts.</summary>
+    public static string IdBookFile => Path.Combine(DataFolder, "ids.json");
+
     public static string AprsLogFile => Path.Combine(DataFolder, "aprs.db");
 
     /// <summary>The Signal finder's saved sweeps.</summary>

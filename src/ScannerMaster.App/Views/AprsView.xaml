@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:ScannerMaster.App.ViewModels"
+             xmlns:views="clr-namespace:ScannerMaster.App.Views"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:AprsViewModel}">
     <DockPanel Margin="12">
@@ -17,12 +18,27 @@
                 <Button Content="Decode audio files…" Command="{Binding DecodeFilesCommand}" Margin="8,0,0,0"
                         ToolTip="Find APRS packets in recordings (WAV or MP3), for example the app's call recordings" />
                 <Button Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="8,0,0,0" />
+                <Button Content="Export KML…" Command="{Binding ExportKmlCommand}" Margin="6,0,0,0"
+                        ToolTip="Save the stations' positions and tracks for Google Earth or another map program" />
                 <Button Content="Clear…" Command="{Binding ClearCommand}" Margin="8,0,0,0" ToolTip="Delete every logged packet" />
                 <ProgressBar IsIndeterminate="True" Width="80" Height="4" Margin="12,0,0,0"
                              Visibility="{Binding Busy, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
             <TextBlock Text="{Binding Summary}" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.8" />
         </DockPanel>
+
+        <!-- iGate -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <CheckBox Content="iGate to APRS-IS" IsChecked="{Binding IGateEnabled}" VerticalAlignment="Center"
+                      ToolTip="Pass the packets heard on the air to the APRS-IS network (aprs.fi and others). Receive only: nothing is transmitted." />
+            <TextBlock Text="Callsign" VerticalAlignment="Center" Margin="14,0,6,0" Opacity="0.8" />
+            <TextBox Width="100" Text="{Binding IGateCallsign, UpdateSourceTrigger=LostFocus}" CharacterCasing="Upper"
+                     AutomationProperties.Name="iGate callsign" ToolTip="Your amateur radio callsign, with an SSID if you like (e.g. N0CALL-10). Only licensed amateurs may run an iGate." />
+            <TextBlock Text="Position" VerticalAlignment="Center" Margin="14,0,6,0" Opacity="0.8" />
+            <TextBox Width="150" Text="{Binding IGatePosition, UpdateSourceTrigger=LostFocus}"
+                     AutomationProperties.Name="iGate position" ToolTip="Optional: the iGate's latitude, longitude (e.g. 41.5, -72.75) so it beacons its own position every 30 minutes" />
+            <TextBlock Text="{Binding IGateStatus}" VerticalAlignment="Center" Margin="14,0,0,0" Opacity="0.85" />
+        </StackPanel>
 
         <!-- Status line -->
         <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Opacity="0.85" TextWrapping="Wrap">
@@ -66,8 +82,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Stations -->
-                <DockPanel Grid.Column="0">
-                    <TextBlock DockPanel.Dock="Top" Text="Stations heard" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TabControl Grid.Column="0">
+                    <TabItem Header="Stations heard">
                     <DataGrid ItemsSource="{Binding Stations}" SelectedItem="{Binding SelectedStation}"
                               AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                               HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Single"
@@ -82,7 +98,14 @@
                             <DataGridTextColumn Header="Latest" Binding="{Binding Summary}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>
-                </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Map">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Bottom" Text="Wheel to zoom, drag to move, click a station to select it, double-click to fit all." Opacity="0.6" FontSize="11" Margin="0,4,0,0" />
+                            <views:AprsMap Stations="{Binding Stations}" SelectedStation="{Binding SelectedStation}" />
+                        </DockPanel>
+                    </TabItem>
+                </TabControl>
 
                 <!-- Details -->
                 <DockPanel Grid.Column="2">

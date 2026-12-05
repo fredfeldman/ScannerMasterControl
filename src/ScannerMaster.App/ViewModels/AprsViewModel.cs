@@ -55,11 +55,22 @@ public sealed partial class AprsStation : ObservableObject
     public double? Latitude => LastPosition?.Packet.Latitude;
     public double? Longitude => LastPosition?.Packet.Longitude;
 
+    private const int MaxTrack = 100;
+    private readonly List<(double Lat, double Lon)> _track = [];
+
+    /// <summary>The positions this station has reported, oldest first (the last 100 different ones).</summary>
+    public IReadOnlyList<(double Lat, double Lon)> Track => _track;
+
     public void Add(LoggedAprs p)
     {
         Count++;
         if (Last is null || p.Time >= Last.Time) Last = p;
-        if (p.Packet.HasPosition && (LastPosition is null || p.Time >= LastPosition.Time)) LastPosition = p;
+        if (p.Packet is { Latitude: { } lat, Longitude: { } lon } && (LastPosition is null || p.Time >= LastPosition.Time))
+        {
+            if (_track.Count == 0 || _track[^1] != (lat, lon)) _track.Add((lat, lon));
+            if (_track.Count > MaxTrack) _track.RemoveAt(0);
+            LastPosition = p;
+        }
         OnPropertyChanged(nameof(LastHeard));
         OnPropertyChanged(nameof(Symbol));
         OnPropertyChanged(nameof(Position));
@@ -121,6 +132,9 @@ internal static class AprsText
 /// <summary>The APRS tab: packets decoded from every scanner's audio (or from WAV files), and a station list.</summary>
 public sealed partial class AprsViewModel : ObservableObject, IDisposable
 {
+    private readonly AppSettings _app;
+    private AprsIsGate? _gate;
+
     /// <summary>Accessible name of the tab.</summary>
     public override string ToString() => "APRS";
 
@@ -130,11 +144,93 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
     private readonly Dispatcher _ui;
     private readonly Dictionary<string, AprsStation> _stations = new(StringComparer.OrdinalIgnoreCase);
 
-    public AprsViewModel(Dispatcher ui, AprsLog? log = null)
+    public AprsViewModel(Dispatcher ui, AppSettings? app = null, AprsLog? log = null)
     {
         _ui = ui;
+        _app = app ?? new AppSettings();
         _log = log ?? new AprsLog();
+        _iGateCallsign = _app.Aprs.Callsign;
+        _iGatePosition = _app.Aprs.Position;
+        _iGateEnabled = _app.Aprs.IGate;
         Reload();
+        if (_iGateEnabled) StartGate();
+        else IGateStatus = "iGate off.";
+    }
+
+    // ------------------------------------------------------------------ iGate
+
+    [ObservableProperty] private bool _iGateEnabled;
+    [ObservableProperty] private string _iGateCallsign;
+    [ObservableProperty] private string _iGatePosition;
+    [ObservableProperty] private string _iGateStatus = "";
+
+    partial void OnIGateEnabledChanged(bool value)
+    {
+        _app.Aprs.IGate = value;
+        _app.Save();
+        if (value) StartGate();
+        else StopGate("iGate off.");
+    }
+
+    partial void OnIGateCallsignChanged(string value)
+    {
+        _app.Aprs.Callsign = value.Trim().ToUpperInvariant();
+        _app.Save();
+        if (IGateEnabled) StartGate();
+    }
+
+    partial void OnIGatePositionChanged(string value)
+    {
+        _app.Aprs.Position = value.Trim();
+        _app.Save();
+        if (IGateEnabled) StartGate();
+    }
+
+    /// <summary>"41.5, -72.75" as a position, or null (empty or not a position).</summary>
+    public static (double Lat, double Lon)? ParsePosition(string text)
+    {
+        var parts = text.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2
+               && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
+               && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var lon)
+               && Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180
+            ? (lat, lon)
+            : null;
+    }
+
+    private void StartGate()
+    {
+        StopGate(null);
+        var call = _app.Aprs.Callsign;
+        if (!AprsIsGate.IsCallsign(call))
+        {
+            IGateStatus = "Enter your amateur radio callsign to turn the iGate on.";
+            return;
+        }
+        var pos = ParsePosition(_app.Aprs.Position);
+        if (_app.Aprs.Position.Length > 0 && pos is null)
+        {
+            IGateStatus = "The iGate position should be latitude, longitude in degrees, e.g. 41.5, -72.75.";
+            return;
+        }
+        var version = typeof(AprsViewModel).Assembly.GetName().Version?.ToString(3) ?? "1";
+        var gate = new AprsIsGate(call, _app.Aprs.Server, _app.Aprs.Port, version, pos?.Lat, pos?.Lon);
+        gate.StateChanged += (_, message) => _ui.BeginInvoke(() =>
+        {
+            if (ReferenceEquals(_gate, gate)) IGateStatus = message;
+        });
+        _gate = gate;
+        IGateStatus = "Connecting…";
+    }
+
+    private void StopGate(string? status)
+    {
+        if (_gate is { } old)
+        {
+            _gate = null;
+            _ = old.DisposeAsync().AsTask();
+        }
+        if (status is not null) IGateStatus = status;
     }
 
     public ObservableCollection<AprsRow> Packets { get; } = [];
@@ -175,6 +271,11 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
             return;
         }
         Show(logged);
+        if (_gate is { State: IGateState.Connected } gate)
+            _ = gate.GateAsync(decoded.Frame).ContinueWith(t =>
+            {
+                if (t.Result) _ui.BeginInvoke(() => IGateStatus = $"Connected as {_app.Aprs.Callsign}; {gate.Gated:N0} packets passed to APRS-IS");
+            }, TaskContinuationOptions.OnlyOnRanToCompletion);
     }
 
     private void Show(LoggedAprs logged)
@@ -291,6 +392,57 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Saves every station with a position (and its track) as KML, for Google Earth and other map programs.</summary>
+    [RelayCommand]
+    private void ExportKml()
+    {
+        var placed = Stations.Where(s => s.Latitude is not null).ToList();
+        if (placed.Count == 0)
+        {
+            Status = "No station has reported a position yet.";
+            return;
+        }
+        var dlg = new SaveFileDialog { Title = "Export APRS stations", Filter = "KML (*.kml)|*.kml", FileName = $"aprs-{DateTime.Now:yyyyMMdd}.kml" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            File.WriteAllText(dlg.FileName, Kml(placed), new System.Text.UTF8Encoding(false));
+            Status = $"Exported {placed.Count:N0} stations to {dlg.FileName}.";
+        }
+        catch (IOException ex)
+        {
+            Status = $"Export failed: {ex.Message}";
+        }
+    }
+
+    public static string Kml(IEnumerable<AprsStation> stations)
+    {
+        static string Esc(string s) => System.Security.SecurityElement.Escape(s) ?? "";
+        static string C((double Lat, double Lon) p) =>
+            $"{p.Lon.ToString("F6", CultureInfo.InvariantCulture)},{p.Lat.ToString("F6", CultureInfo.InvariantCulture)},0";
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8"?>""");
+        sb.AppendLine("""<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>APRS stations heard</name>""");
+        foreach (var s in stations)
+        {
+            if (s is not { Latitude: { } lat, Longitude: { } lon }) continue;
+            sb.Append("<Placemark><name>").Append(Esc(s.Name)).Append("</name><description>")
+              .Append(Esc($"{s.Symbol}. Last heard {s.LastHeard}. {s.Summary}")).Append("</description>");
+            if (s.Track.Count > 1)
+            {
+                sb.Append("<MultiGeometry><Point><coordinates>").Append(C((lat, lon))).Append("</coordinates></Point>");
+                sb.Append("<LineString><tessellate>1</tessellate><coordinates>").Append(string.Join(" ", s.Track.Select(C))).Append("</coordinates></LineString></MultiGeometry>");
+            }
+            else
+            {
+                sb.Append("<Point><coordinates>").Append(C((lat, lon))).Append("</coordinates></Point>");
+            }
+            sb.AppendLine("</Placemark>");
+        }
+        sb.AppendLine("</Document></kml>");
+        return sb.ToString();
+    }
+
     [RelayCommand]
     private void Clear()
     {
@@ -374,5 +526,9 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
         return results;
     }
 
-    public void Dispose() => _log.Dispose();
+    public void Dispose()
+    {
+        StopGate(null);
+        _log.Dispose();
+    }
 }

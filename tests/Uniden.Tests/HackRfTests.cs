@@ -146,6 +146,11 @@ public class HackRfTests
             "bladerf_is_fpga_configured", "bladerf_get_frequency_range", "bladerf_set_sample_rate", "bladerf_set_bandwidth",
             "bladerf_set_gain_mode", "bladerf_set_gain", "bladerf_set_frequency", "bladerf_get_quick_tune", "bladerf_schedule_retune",
             "bladerf_sync_config", "bladerf_enable_module", "bladerf_sync_rx", "bladerf_get_timestamp", "bladerf_strerror",
+            // librtlsdr (RTL-SDR dongles have no transmitter at all, but the list stays explicit).
+            "rtlsdr_get_device_count", "rtlsdr_get_device_usb_strings", "rtlsdr_get_index_by_serial", "rtlsdr_open", "rtlsdr_close",
+            "rtlsdr_set_sample_rate", "rtlsdr_set_center_freq", "rtlsdr_set_freq_correction", "rtlsdr_set_direct_sampling",
+            "rtlsdr_get_tuner_gains", "rtlsdr_set_tuner_gain_mode", "rtlsdr_set_tuner_gain", "rtlsdr_reset_buffer",
+            "rtlsdr_read_sync", "rtlsdr_read_async", "rtlsdr_cancel_async",
         ];
         var entryPoints = typeof(SignalFinder).Assembly.GetTypes()
             .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))

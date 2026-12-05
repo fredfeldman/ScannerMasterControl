@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+### Talkgroup and unit names, and alerts
+- A new **Talkgroups & units** tab names talkgroup and unit IDs. Names show on the display mirror, in the call logs and in the web remote. An ID can be a range (1000..1099), and an entry can be limited to one system.
+- Tick **Alert** on an entry to get a Windows notification (and a sound, if you like) when it's heard. The same ID doesn't alert again for the number of minutes you set. Every hit is listed in the tab.
+- Right-click a call in a scanner's call log to name or watch its unit or talkgroup.
+- **Import CSV…** reads RadioReference and other exports (ID or TGID or DEC, Name or Alpha Tag, Type, System). **Export CSV…** saves the list. The names are kept in ids.json.
+
+### Recording clean-up
+- On the Overview tab, recordings can be deleted automatically when they're older than a number of days or when they use more than a set size, oldest first. **Clean up now** runs it at once. Only the app's own dated WAV folders are touched, and nothing under 10 minutes old.
+
+### RTL-SDR without extra programs
+- A new **RTL-SDR** source in the Signal finder drives the dongle through librtlsdr directly, for sweeps, Listen, Scan and Classify, with no rtl_power or rtl_sdr. It retunes without restarting, so sweeps and scans are faster. Pick the dongle by serial number, and set its **PPM** correction (also passed to rtl_power and rtl_sdr now).
+- Below 24 MHz it uses direct sampling.
+- Not yet tried with a real dongle [verify].
+
+### Listening with the SDR
+- New **USB**, **LSB** and **CW** modes, with automatic gain.
+- **Filter** sets the receive bandwidth (Auto is the mode's usual width). **Fine tune** nudges the frequency in 10 Hz steps (500 Hz with Shift) for SSB and off-frequency signals.
+- **Tone squelch** opens only for a CTCSS tone or DCS code ("CTCSS 156.7", "DCS 023"), and the tone or code heard is shown beside it.
+- **De-emphasis** can be 75 µs (the Americas) or 50 µs (Europe, Australia).
+- DCS decoding was checked against generated signals only, not a real radio [verify].
+
+### Web remote: listen live, tune, listen-only code
+- **Listen live** plays the scanner's audio in the browser while it scans, about a quarter of a second behind. It needs an audio source set on the scanner's tab.
+- **Tune** holds the scanner on a frequency typed in MHz, with an optional mode.
+- A second, **listen-only** access code (Overview tab, **New** beside Listen-only code) lets people watch and listen without pressing keys, changing volume or tuning. **Clear** turns it off and signs those browsers out.
+
+### Uploads
+- A new **Uploads** tab sends recorded trunked calls to **rdio-scanner**, **OpenMHz** and **Broadcastify Calls** as they end. Each destination can be limited to some systems or talkgroups. OpenMHz and Broadcastify get AAC (M4A) made with Windows' own encoder.
+- Use your own API keys from each service; they're stored encrypted for your Windows account. Failed uploads are retried three times, and a wrong key or address isn't retried.
+- Conventional channels aren't uploaded, since these services file calls by talkgroup.
+- Checked against stand-ins for the three services, not the live ones [verify].
+
+### APRS map and iGate
+- The APRS tab's station list has a **Map** beside it: each station's position, its recent track and its name, over a latitude/longitude grid. It works offline. Wheel to zoom, drag to move, click to select, double-click to fit.
+- **Export KML…** saves the stations and tracks for Google Earth and other map programs.
+- **iGate to APRS-IS** passes the packets heard on the air to the APRS-IS network (aprs.fi and others). Enter your amateur callsign; the passcode is worked out from it. Add a position and the iGate beacons it every 30 minutes. It only receives: nothing is transmitted. Third-party packets, queries, packets marked NOGATE, RFONLY, TCPIP or TCPXX, and repeats within 30 seconds aren't passed on.
+- Checked against a stand-in server, not the live APRS-IS network [verify].
+
+### Favorites browser: hold, avoid, jump
+- Right-click a system, department or channel in the favorites browser to **Hold here**, **Avoid** (for good or until power-off) or **Stop avoiding**. On a channel, **Jump here and scan on** carries on scanning from there.
+- The commands follow Uniden's BCDx36HP/SDS specification (HLD, AVD, JPM) and are not yet tried on a scanner [verify].
+
+### Band plans for other regions
+- **Canada**, **United Kingdom**, **Europe (CEPT)** and **Australia** are now built in beside the United States. They have each region's rasters and named channels: international marine channels (with coast frequencies), PMR446, LPD433, UK CB, Australian UHF CB 1–80, Weatheradio Canada and the AAR railroad channels.
+- **Edit…** now starts a new plan file from the plan you have chosen.
+
 ## 1.27.0 (2026-12-04)
 
 ### Fixes

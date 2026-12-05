@@ -64,6 +64,15 @@ public interface IRemoteBackend
     /// <summary>Sets "volume" or "squelch".</summary>
     Task<RemoteResult> SetLevelAsync(string scannerId, string kind, int value);
 
+    /// <summary>Holds the scanner on <paramref name="hz"/> (quick search hold); <paramref name="modulation"/> may be null.</summary>
+    Task<RemoteResult> TuneAsync(string scannerId, long hz, string? modulation);
+
+    /// <summary>
+    /// Starts passing the scanner's audio, as 16-bit mono PCM blocks with their sample rate, to <paramref name="onAudio"/>
+    /// (any thread) until the returned handle is disposed. Null when the scanner has no audio running.
+    /// </summary>
+    IDisposable? ListenToAudio(string scannerId, Action<ReadOnlyMemory<byte>, int> onAudio);
+
     /// <summary>Newest first. <paramref name="scanner"/> null = all scanners.</summary>
     IReadOnlyList<RemoteCall> GetCalls(string? scanner, string? filter, int limit);
 

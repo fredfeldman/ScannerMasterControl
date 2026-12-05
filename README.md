@@ -12,12 +12,14 @@ A Windows app to control, monitor, log and record **Uniden SDS100, SDS150 and SD
 - **Remote control:** keypad, soft keys, knob, volume and squelch, plus a raw command console.
 - **Call log:** every transmission is saved to a local database with talkgroup, unit, duration and signal. You can search it and export it to CSV.
 - **Audio:** the SDS200 network stream or any PC line-in. Recordings are saved one WAV per call and can be played back from the log.
-- **Favorites browser:** explore the scanner's favorites lists, systems, departments, sites, talkgroups and frequencies, read live from the scanner.
+- **Favorites browser:** explore the scanner's favorites lists, systems, departments, sites, talkgroups and frequencies, read live from the scanner, and hold, avoid or jump to them.
+- **Talkgroup and unit names:** name talkgroup and unit IDs, and get a Windows alert when a watched one is heard.
+- **Uploads:** send recorded trunked calls to rdio-scanner, OpenMHz or Broadcastify Calls.
 - **Multiple scanners:** an Overview tab with a live tile for each scanner and a combined call log.
-- **Web remote access:** control and monitor from a phone, tablet or another PC on your network, in any browser.
+- **Web remote access:** control, monitor and listen live from a phone, tablet or another PC on your network, in any browser.
 - **Frequency lists:** keep your own lists, import and export CSV, copy favorites lists from the scanner, and write lists to its microSD card.
 - **Signal finder:** sweep a band with an SDR (HackRF, RTL-SDR, or SoapySDR radios such as a bladeRF), see the spectrum and waterfall, find the frequencies in use, and add them to a frequency list for the scanner.
-- **APRS decoder:** decodes APRS / 1200-baud packet from the scanner's audio, live or from recordings, with a packet log and a list of stations heard.
+- **APRS decoder:** decodes APRS / 1200-baud packet from the scanner's audio, live or from recordings, with a packet log, a list and map of stations heard, and an optional receive-only iGate to APRS-IS.
 - **Card backup and restore:** save and restore the scanner's favorites and settings, and export or import the app's scanner profiles.
 - **Robust connection:** it reconnects automatically after a USB unplug or network drop, and releases the scanner cleanly when you close it.
 
@@ -38,7 +40,7 @@ A Windows app to control, monitor, log and record **Uniden SDS100, SDS150 and SD
 | Display | Live mirror of the scanner. Badges show HOLD, AVOID, REC, ATT and KEY LOCK. **Sticky display** keeps the last call shown between calls, marked **SCANNING · last call** with its time, until the next call |
 | Keys | Click = press, right-click = long press |
 | Call log | This scanner's calls. Filter by channel, department, system, TGID, unit or service. **Export CSV…** writes everything that matches. ▶ plays a recording. **Sticky calls** (under **Options**) keeps a conversation on one line and one recording: see below |
-| Lists | **Load favorites lists**, then expand nodes to load systems, departments, sites, talkgroups and frequencies. Shows favorites quick keys |
+| Lists | **Load favorites lists**, then expand nodes to load systems, departments, sites, talkgroups and frequencies. Right-click a system, department or channel to **Hold here**, **Avoid** or **Stop avoiding**, or a channel to **Jump here and scan on**. Shows favorites quick keys |
 | Console | Send any command (e.g. `MDL`, `GLT,SYS,14`) and see every reply |
 
 **Sticky call log:** normally every transmission is a line of its own. With **Sticky calls within** ticked under **Options**, a transmission on the same system and the same talkgroup or channel, starting before the scanner's delay time has run out, updates the last line instead: end time, length (first key-up to last), strongest RSSI, and all the unit IDs that talked. A different talkgroup or channel always starts a new line. Set the box to your scanner's delay time (the scanner doesn't report it). On analog channels with a CTCSS/DCS tone, a key-up first seen before the tone is decoded still counts as the same channel. The line has one recording, with the gaps between key-ups left out, and is saved to the call log when it closes.
@@ -86,7 +88,7 @@ The **Signal finder** tab sweeps a band with a software-defined radio and lists 
 
 **On the spectrum:** turn the mouse wheel, double-click, or drag across a range to zoom in, and right-click to see the whole sweep again. **Sweep this range** makes the zoomed part the new range. Ticks along the frequency axis are the channels already in your frequency lists. If an orange bar warns of overload, lower the gain (and turn the HackRF amp off): an overloaded receiver shows signals that aren't really there.
 
-**Band plans** decide how found signals are snapped to channels and named, and which bands are offered. The United States plan is built in. To add your own, press **Edit…** beside **Band plan**: it opens the band plan folder, and the first time it puts `My band plan.json` there, a copy of the United States plan to change. Frequencies are in MHz and channel spacing in kHz:
+**Band plans** decide how found signals are snapped to channels and named, and which bands are offered. United States, Canada, United Kingdom, Europe (CEPT) and Australia are built in. To add your own, press **Edit…** beside **Band plan**: it opens the band plan folder, and the first time it puts `My band plan.json` there, a copy of the chosen plan to change. Frequencies are in MHz and channel spacing in kHz:
 
 ```json
 {
@@ -154,7 +156,10 @@ The **APRS** tab decodes APRS (1200-baud AFSK packet radio) from scanner audio.
 | Decode a recording | **Decode audio files…** (WAV or MP3, such as the app's call recordings) |
 | See where a station is | Select it, then **Show on map** (OpenStreetMap) or **aprs.fi** |
 | Search | Type a callsign, path or text in the filter box |
-| Save | **Export CSV…**. Packets are kept in `aprs.db` beside the call log. |
+| Save | **Export CSV…**, or **Export KML…** for the stations and their tracks (Google Earth). Packets are kept in `aprs.db` beside the call log. |
+| See every station at once | The **Map** tab beside **Stations heard**: wheel to zoom, drag to move, double-click to fit |
+
+**iGate:** tick **iGate to APRS-IS** and enter your amateur radio callsign to pass the packets you hear to the APRS-IS network, so they show on aprs.fi. The passcode is worked out from the callsign. Give a position (latitude, longitude) and the iGate beacons it every 30 minutes. It only receives; nothing is transmitted. Only licensed amateurs may run an iGate.
 
 **Audio quality:** both audio sources work. The SDS200 network stream is 8 kHz; the decoder upsamples it to 16 kHz internally. Line in is captured at 16 kHz. Set the scanner's volume so the audio doesn't clip. Only 1200-baud packet is decoded; 9600-baud packet needs unfiltered receiver audio, which the SDS doesn't provide.
 
@@ -169,6 +174,8 @@ The **APRS** tab decodes APRS (1200-baud AFSK packet radio) from scanner audio.
 The page shows the live display (or tiles for every scanner), with keys, volume and squelch, and the call log with search and playback of recorded calls:
 - **Keys:** tap = press, hold = long press.
 - **On a PC:** number keys for the keypad, ← → for the knob, Space for knob push.
+- **Listen live:** press **Listen live** to hear the scanner in the browser, about a quarter of a second behind. It needs an audio source on the scanner's tab.
+- **Tune:** type a frequency in MHz (and a mode, if you like) to hold the scanner there.
 - **Home screen:** add it to your phone's home screen for a full-screen app.
 
 **Security:**
@@ -177,7 +184,7 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 - Five wrong codes lock that device out for a minute.
 - The page has no raw command console.
 - It's meant for your **local network**: don't forward the port to the internet. To reach it from outside, use a VPN (such as WireGuard or Tailscale).
-- It doesn't stream live audio; you can play recorded calls.
+- A second, **listen-only code** (Overview tab) lets people watch and listen without pressing keys, changing volume or tuning.
 
 ### Audio
 
@@ -194,6 +201,7 @@ The page shows the live display (or tiles for every scanner), with keys, volume 
 | APRS packets | `%LocalAppData%\ScannerMasterControl\aprs.db` | `data\aprs.db` |
 | Saved sweeps (Signal finder) | `%LocalAppData%\ScannerMasterControl\signals.db` | `data\signals.db` |
 | Band plans (Signal finder) | `%LocalAppData%\ScannerMasterControl\bandplans\` | `data\bandplans\` |
+| Talkgroup and unit names | `%LocalAppData%\ScannerMasterControl\ids.json` | `data\ids.json` |
 | Logs | `%LocalAppData%\ScannerMasterControl\logs\` | `data\logs\` |
 | Recordings | `Music\ScannerMasterControl\` | `data\recordings\` |
 
@@ -267,7 +275,10 @@ The app was tested on an **SDS200, firmware 1.23.01**, over USB and the network.
 - Key codes other than Func.
 - Switching favorites quick keys from the app.
 
-There is no hold, avoid or jump action in the favorites browser yet. See [CHANGELOG.md](CHANGELOG.md) and [DESIGN.md](DESIGN.md).
+- Hold, avoid and jump in the favorites browser (HLD, AVD and JPM, from Uniden's specification).
+- The native RTL-SDR source, uploads to the live call services, and the iGate on the live APRS-IS network.
+
+See [CHANGELOG.md](CHANGELOG.md) and [DESIGN.md](DESIGN.md).
 
 ## Building from source
 

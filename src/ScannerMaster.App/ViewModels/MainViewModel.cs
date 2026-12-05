@@ -35,6 +35,8 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public RemoteAccessViewModel Remote => _main.Remote;
 
+    public RecordingCleanupViewModel Cleanup => _main.Cleanup;
+
     public IRelayCommand ExportProfilesCommand => _main.ExportProfilesCommand;
     public IRelayCommand ImportProfilesCommand => _main.ImportProfilesCommand;
 
@@ -64,8 +66,8 @@ public sealed record OverviewCall(string Scanner, CallRecord Call)
 {
     public string Time => Call.Start.ToLocalTime() is var t && t.Date == DateTime.Today ? t.ToString("HH:mm:ss") : t.ToString("MM-dd HH:mm:ss");
     public string Channel => Call.Channel ?? "(unknown)";
-    public string Talkgroup => Call.TalkgroupId ?? "";
-    public string Unit => Call.UnitId ?? "";
+    public string Talkgroup => IdBook.Default.Label(IdKind.Talkgroup, Call.TalkgroupId, Call.System);
+    public string Unit => IdBook.Default.Label(IdKind.Unit, Call.UnitId, Call.System);
     public string Duration => Call.Duration is { } d ? $"{d.TotalSeconds:F1}s" : "";
     public string Department => Call.Department ?? "";
     public string Service => Call.ServiceType ?? "";
@@ -89,8 +91,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         Tabs.Add(FrequencyLists);
         SignalFinder = new SignalFinderViewModel(this, app);
         Tabs.Add(SignalFinder);
-        Aprs = new AprsViewModel(ui);
+        Aprs = new AprsViewModel(ui, app);
         Tabs.Add(Aprs);
+        Ids = new IdsViewModel(this, app, Notifier);
+        Tabs.Add(Ids);
+        Uploads = new UploadsViewModel(app, ui);
+        Tabs.Add(Uploads);
+        Cleanup = new RecordingCleanupViewModel(app);
         foreach (var s in app.Scanners) AddTab(s);
         Overview.Load(log);
         _selectedTab = Scanners.Count == 1 ? Scanners[0] : Overview;
@@ -111,6 +118,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public SignalFinderViewModel SignalFinder { get; }
 
     public AprsViewModel Aprs { get; }
+
+    public IdsViewModel Ids { get; }
+
+    public UploadsViewModel Uploads { get; }
+
+    public RecordingCleanupViewModel Cleanup { get; }
+
+    /// <summary>The tray icon and Windows notifications, shared by every tab that raises alerts.</summary>
+    public AlertNotifier Notifier { get; } = new();
 
     public ObservableCollection<ScannerViewModel> Scanners { get; } = [];
 
@@ -218,8 +234,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private ScannerViewModel AddTab(ScannerSettings settings)
     {
         var vm = new ScannerViewModel(settings, _app, _log, _ui);
-        vm.CallLogged += (s, call, _, _) => Overview.Add(s.Name, call);
+        vm.CallLogged += (s, call, path, _) =>
+        {
+            Overview.Add(s.Name, call);
+            Uploads.Heard(s.Name, call, path);
+        };
         vm.AprsReceived += (s, decoded, channel) => Aprs.Add(s.Name, decoded, channel);
+        vm.WatchHeard += (s, call, hits) => Ids.Heard(s.Name, call, hits);
+        vm.AddId += (kind, id, system, alert) => Ids.AddFromCall(kind, id, system, alert);
         Scanners.Add(vm);
         Tabs.Add(vm);
         RemoveScannerCommand.NotifyCanExecuteChanged();
@@ -234,5 +256,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         foreach (var s in Scanners.ToList()) await s.DisposeAsync();
         Aprs.Dispose();
         SignalFinder.Dispose();
+        Ids.Dispose();
+        await Uploads.DisposeAsync();
+        Cleanup.Dispose();
+        Notifier.Dispose();
     }
 }

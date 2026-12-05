@@ -55,7 +55,7 @@ public sealed class SimulatedScanner
     /// <summary>The models that can be simulated.</summary>
     public static IReadOnlyList<string> Models { get; } = SimModels.All.Select(m => m.Model).ToList();
 
-    private static readonly HashSet<string> NeedsArgs = ["KEY", "HLD", "AVD", "JNT", "QSH", "URC"];
+    private static readonly HashSet<string> NeedsArgs = ["KEY", "HLD", "AVD", "JNT", "JPM", "QSH", "URC"];
     private static readonly TimeSpan Idle = TimeSpan.FromSeconds(3);
 
     private readonly object _lock = new();
@@ -323,7 +323,7 @@ public sealed class SimulatedScanner
                 case "KEY" when parts.Length > 1:
                     if (parts[1].Trim().Equals("S", StringComparison.OrdinalIgnoreCase)) _heldHz = null;
                     return ["KEY,OK\r"];
-                case "KEY" or "HLD" or "AVD" or "JNT" or "QSH" or "URC" when parts.Length > 1:
+                case "KEY" or "HLD" or "AVD" or "JNT" or "JPM" or "QSH" or "URC" when parts.Length > 1:
                     return [$"{name},OK\r"];
                 default:
                     return [NeedsArgs.Contains(name) ? $"{name},NG\r" : "ERR\r"];

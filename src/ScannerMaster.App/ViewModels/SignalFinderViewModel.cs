@@ -132,6 +132,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _stopMHz = _s.StopMHz;
         _binKHz = _s.BinKHz;
         _lnaDb = _s.LnaDb;
+        _ppm = Math.Clamp(_s.RtlPpm, -500, 500);
         _vgaDb = _s.VgaDb;
         _amp = _s.Amp;
         _thresholdDb = _s.ThresholdDb;
@@ -147,6 +148,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _sdrSquelchDb = Math.Clamp(_s.SdrSquelchDb, 0, 30);
         _sdrVolume = Math.Clamp(_s.SdrVolume, 0, 100);
         _sdrRecord = _s.SdrRecord;
+        _sdrFilter = SdrFilterNames.Contains(_s.SdrFilter) ? _s.SdrFilter : "Auto";
+        _sdrDeemphasis = SdrDeemphasisNames[_s.SdrDeemphasis50 ? 1 : 0];
         _sdrSquelch = (float)_sdrSquelchDb;
         _sdrGain = (float)(_sdrVolume / 100);
         _sdrRecording = _sdrRecord;
@@ -156,7 +159,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _alertSound = _s.AlertSound;
         _alertMinSnrDb = _s.AlertMinSnrDb;
         _alertBands = _s.AlertBands;
-        _notifier = new AlertNotifier(ShowTab) { Enabled = _alertNew || _alertGone };
+        _notifier = main.Notifier;
+        _notifier.Want(nameof(SignalFinderViewModel), _alertNew || _alertGone);
         _alerts.Rules = AlertRulesNow();
         ResetDevices();
         _bandPlan = BandPlan.UnitedStates;
@@ -178,7 +182,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         new("hackrf-native", "HackRF", "Sweeps 1 MHz-6 GHz very fast through libhackrf (hackrf.dll from the HackRF tools, PothosSDR or radioconda). Receive only."),
         new("hackrf", "HackRF (hackrf_sweep)", "Runs hackrf_sweep from the HackRF tools and reads its output."),
         new("bladerf", "bladeRF", "Steps a bladeRF (2.0 micro: about 63 MHz-6 GHz; original: about 293 MHz-3.8 GHz) through libbladeRF (bladeRF.dll from the bladeRF software, PothosSDR or radioconda). Receive only."),
-        new("rtl", "RTL-SDR (rtl_power)", "Slower sweeps, 24-1766 MHz. Needs rtl_power from the rtl-sdr tools."),
+        new("rtl-native", "RTL-SDR", "Sweeps 24-1766 MHz through librtlsdr (rtlsdr.dll from the rtl-sdr tools, PothosSDR or radioconda), and listens and scans retuning in milliseconds. Below 24 MHz it uses direct sampling (RTL-SDR Blog V3 and V4). Set the PPM correction for your dongle."),
+        new("rtl", "RTL-SDR (rtl_power)", "Slower sweeps, 24-1766 MHz. Needs rtl_power from the rtl-sdr tools; listening restarts rtl_sdr on every retune."),
         new("soapy", "SoapySDR (soapy_power)", "Any SoapySDR radio, such as a bladeRF, Airspy or SDRplay. Needs soapy_power."),
         new("csv", "Recorded sweep (CSV file)", "Replays a hackrf_sweep or rtl_power CSV recording."),
         new("sim", "Simulated", "A made-up sweep following the simulated SDS200's activity. No hardware needed."),
@@ -218,8 +223,10 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     {
         var wanted = _planFiles.GetValueOrDefault(BandPlan, BandPlans.Count == 0 ? _s.BandPlan : "");
         var problems = new List<string>();
-        var plans = new List<BandPlan> { ScannerMaster.Sdr.BandPlan.UnitedStates };
+        var plans = new List<BandPlan>(ScannerMaster.Sdr.BandPlan.BuiltIn);
         _planFiles.Clear();
+        // The United States plan is saved as "" (as before other plans were built in); the others by name.
+        foreach (var p in plans.Skip(1)) _planFiles[p] = "builtin:" + p.Name;
         foreach (var folder in new[] { AppPaths.BundledBandPlanFolder, AppPaths.BandPlanFolder }.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!Directory.Exists(folder)) continue;
@@ -245,7 +252,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         return problems.Count == 0 ? "" : "Band plan not loaded: " + string.Join(" ", problems);
     }
 
-    /// <summary>Opens the band plan folder (with a copy of the United States plan to start from, the first time).</summary>
+    /// <summary>Opens the band plan folder (with a copy of the chosen plan to start from, the first time).</summary>
     [RelayCommand]
     private void EditBandPlans()
     {
@@ -257,8 +264,8 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             if (!Directory.EnumerateFiles(folder, "*.json").Any())
             {
                 created = Path.Combine(folder, "My band plan.json");
-                var us = ScannerMaster.Sdr.BandPlan.UnitedStates;
-                File.WriteAllText(created, new BandPlan("My band plan", us.Segments, us.Presets, us.Channels).ToJson());
+                var from = BandPlan ?? ScannerMaster.Sdr.BandPlan.UnitedStates;
+                File.WriteAllText(created, new BandPlan("My band plan", from.Segments, from.Presets, from.Channels).ToJson());
             }
             Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
         }
@@ -269,15 +276,30 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         }
         var problems = LoadBandPlans();
         Status = (created is not null
-            ? $"Wrote '{Path.GetFileName(created)}', a copy of the United States plan, to {folder}. Edit it or add your own, then come back to this tab to load them."
+            ? $"Wrote '{Path.GetFileName(created)}', a copy of the {(BandPlan ?? ScannerMaster.Sdr.BandPlan.UnitedStates).Name} plan, to {folder}. Edit it or add your own, then come back to this tab to load them."
             : $"Band plans are JSON files in {folder}. Changes load when you come back to this tab.") + (problems.Length > 0 ? " " + problems : "");
     }
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTool), nameof(IsHackrf), nameof(HasDevicePicker), nameof(IsCsv), nameof(SourceHelp))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTool), nameof(IsHackrf), nameof(IsRtl), nameof(HasDevicePicker), nameof(IsCsv), nameof(SourceHelp))]
     private SpectrumSourceChoice _source;
 
-    public bool IsTool => Source.Key is "hackrf-native" or "hackrf" or "bladerf" or "rtl" or "soapy";
+    public bool IsTool => Source.Key is "hackrf-native" or "hackrf" or "bladerf" or "rtl" or "rtl-native" or "soapy";
     public bool IsHackrf => Source.Key is "hackrf-native" or "hackrf";
+    public bool IsRtl => Source.Key is "rtl" or "rtl-native";
+
+    /// <summary>The RTL-SDR's frequency correction in parts per million.</summary>
+    [ObservableProperty] private int _ppm;
+
+    partial void OnPpmChanged(int value)
+    {
+        if (value is < -500 or > 500)
+        {
+            Ppm = Math.Clamp(value, -500, 500);
+            return;
+        }
+        _s.RtlPpm = value;
+        _app.Save();
+    }
 
     // ------------------------------------------------------------------ device (HackRF, bladeRF)
 
@@ -288,9 +310,9 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty] private DeviceChoice? _device;
 
-    public bool HasDevicePicker => Source.Key is "hackrf-native" or "bladerf";
+    public bool HasDevicePicker => Source.Key is "hackrf-native" or "bladerf" or "rtl-native";
 
-    private string RadioName => Source.Key == "bladerf" ? "bladeRF" : "HackRF";
+    private string RadioName => Source.Key switch { "bladerf" => "bladeRF", "rtl-native" => "RTL-SDR", _ => "HackRF" };
 
     partial void OnSourceChanged(SpectrumSourceChoice value) => ResetDevices();
 
@@ -299,7 +321,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     {
         Devices.Clear();
         Devices.Add(AnyDevice);
-        var saved = Source.Key switch { "hackrf-native" => _s.HackRfSerial, "bladerf" => _s.BladeRfSerial, _ => "" };
+        var saved = Source.Key switch { "hackrf-native" => _s.HackRfSerial, "bladerf" => _s.BladeRfSerial, "rtl-native" => _s.RtlSdrSerial, _ => "" };
         if (!string.IsNullOrWhiteSpace(saved)) Devices.Add(new DeviceChoice(saved, $"{RadioName} {saved.TrimStart('0')}"));
         Device = Devices[^1];
     }
@@ -310,9 +332,12 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         try
         {
             var folder = NullIfEmpty(ToolsFolder);
-            var found = Source.Key == "bladerf"
-                ? BladeRfSweepSource.ListDevices(folder).Select(d => new DeviceChoice(d.Serial, d.ToString())).ToList()
-                : HackRfSweepSource.ListDevices(folder).Select(d => new DeviceChoice(d.Serial, d.ToString())).ToList();
+            var found = Source.Key switch
+            {
+                "bladerf" => BladeRfSweepSource.ListDevices(folder).Select(d => new DeviceChoice(d.Serial, d.ToString())).ToList(),
+                "rtl-native" => ScannerMaster.Sdr.RtlSdr.RtlSdrDevice.ListDevices(folder).Select(d => new DeviceChoice(d.Serial.Length > 0 ? d.Serial : null, d.ToString())).ToList(),
+                _ => HackRfSweepSource.ListDevices(folder).Select(d => new DeviceChoice(d.Serial, d.ToString())).ToList(),
+            };
             var current = Device?.Serial;
             Devices.Clear();
             Devices.Add(AnyDevice);
@@ -322,7 +347,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             {
                 0 => Source.Key == "bladerf"
                     ? "No bladeRF found. Plug it in and check its USB driver is installed (it comes with the bladeRF software)."
-                    : "No HackRF found. Plug it in and check its USB driver is installed (WinUSB, for example with Zadig).",
+                    : $"No {RadioName} found. Plug it in and check its USB driver is installed (WinUSB, for example with Zadig).",
                 1 => $"Found {found[0]}.",
                 _ => $"Found {found.Count} {RadioName}s. Choose one, or leave \"{AnyDevice}\".",
             };
@@ -797,14 +822,16 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         if (stop <= start) { error = "The stop frequency must be above the start."; return false; }
         if (bin < 1_000 || bin > 5_000_000) { error = "Choose a bin width between 1 kHz and 5 MHz."; return false; }
         if (IsHackrf && (start < 1_000_000 || stop > 6_000_000_000)) { error = "A HackRF sweeps 1 MHz to 6 GHz."; return false; }
-        if (Source.Key == "rtl" && (start < 24_000_000 || stop > 1_766_000_000)) { error = "An RTL-SDR covers about 24 to 1766 MHz."; return false; }
+        if (Source.Key == "rtl" && (start < 24_000_000 || stop > 1_766_000_000)) { error = "rtl_power covers about 24 to 1766 MHz."; return false; }
+        if (Source.Key == "rtl-native" && (start < 500_000 || stop > 1_766_000_000)) { error = "An RTL-SDR covers about 24 to 1766 MHz, and 0.5 to 24 MHz with direct sampling."; return false; }
+        if (Source.Key == "rtl-native" && bin > 300_000) { error = "An RTL-SDR makes bins up to 300 kHz wide."; return false; }
         var bins = (stop - start) / bin;
         if (bins > SpectrumGrid.MaxBins && Source.Key != "csv")
         {
             error = $"That's {bins:N0} bins; the finder holds up to {SpectrumGrid.MaxBins:N0}. Use a wider bin or a narrower range.";
             return false;
         }
-        sweep = new SweepSettings(start, stop, bin, LnaDb, VgaDb, Amp);
+        sweep = new SweepSettings(start, stop, bin, LnaDb, VgaDb, Amp, IsRtl ? Ppm : 0);
         error = "";
         return true;
     }
@@ -815,6 +842,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         "bladerf" => new BladeRfSweepSource(Device?.Serial, NullIfEmpty(ToolsFolder)),
         "hackrf" => new SweepToolSource(SweepTool.HackrfSweep, NullIfEmpty(ToolsFolder)),
         "rtl" => new SweepToolSource(SweepTool.RtlPower, NullIfEmpty(ToolsFolder)),
+        "rtl-native" => new ScannerMaster.Sdr.RtlSdr.RtlSdrSweepSource(Device?.Serial, NullIfEmpty(ToolsFolder)),
         "soapy" => new SweepToolSource(SweepTool.SoapyPower, NullIfEmpty(ToolsFolder)),
         "csv" => File.Exists(CsvFile) ? new CsvFileSource(CsvFile) : throw new IOException("Choose a sweep CSV file first."),
         _ => Simulated(),
@@ -845,6 +873,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _s.CsvFile = CsvFile;
         if (Source.Key == "hackrf-native") _s.HackRfSerial = Device?.Serial ?? "";
         if (Source.Key == "bladerf") _s.BladeRfSerial = Device?.Serial ?? "";
+        if (Source.Key == "rtl-native") _s.RtlSdrSerial = Device?.Serial ?? "";
         _app.Save();
     }
 
@@ -1047,7 +1076,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _s.AlertMinSnrDb = AlertMinSnrDb;
         _s.AlertBands = AlertBands;
         _app.Save();
-        _notifier.Enabled = AlertNew || AlertGone;
+        _notifier.Want(nameof(SignalFinderViewModel), AlertNew || AlertGone);
         _alerts.Rules = AlertRulesNow();
         // Switched on mid-sweep: what's already found isn't news.
         if (switchedOn && Finder is { } f && IsRunning)
@@ -1094,7 +1123,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
     private void Notify(string title, string text)
     {
         _lastNotified = DateTime.UtcNow;
-        _notifier.Show(title, text, AlertSound);
+        _notifier.Show(title, text, AlertSound, ShowTab);
     }
 
     private void AddAlertLine(string line)
@@ -1983,7 +2012,7 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _sdrCts?.Cancel();
         _refresh.Stop();
         _scheduleTimer.Stop();
-        _notifier.Dispose();
+        _notifier.Want(nameof(SignalFinderViewModel), false);
         _cts?.Cancel();
         _cts?.Dispose();
     }

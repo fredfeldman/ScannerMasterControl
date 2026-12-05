@@ -7,6 +7,7 @@ using ScannerMaster.Sdr;
 using ScannerMaster.Sdr.Classify;
 using ScannerMaster.Sdr.Listen;
 using Uniden.Audio;
+using Uniden.Protocol;
 
 namespace ScannerMaster.App.ViewModels;
 
@@ -17,9 +18,96 @@ namespace ScannerMaster.App.ViewModels;
 /// </summary>
 public sealed partial class SignalFinderViewModel
 {
-    private static readonly string[] SdrModeNames = ["Auto", "FM", "AM", "Wide FM"];
+    private static readonly string[] SdrModeNames = ["Auto", "FM", "AM", "Wide FM", "USB", "LSB", "CW"];
 
     public IReadOnlyList<string> SdrModes => SdrModeNames;
+
+    /// <summary>The channel filter widths offered; "Auto" is the mode's own.</summary>
+    private static readonly string[] SdrFilterNames =
+        ["Auto", "500 Hz", "1.8 kHz", "2.4 kHz", "2.7 kHz", "3 kHz", "6 kHz", "9 kHz", "12.5 kHz", "16 kHz", "25 kHz", "150 kHz", "200 kHz"];
+
+    private static readonly string[] SdrDeemphasisNames = ["75 µs (Americas)", "50 µs (elsewhere)"];
+
+    public IReadOnlyList<string> SdrFilters => SdrFilterNames;
+
+    /// <summary>Broadcast FM de-emphasis.</summary>
+    public IReadOnlyList<string> SdrDeemphasisChoices => SdrDeemphasisNames;
+
+    internal static double? FilterHz(string choice)
+    {
+        if (choice == "Auto") return null;
+        var parts = choice.Split(' ');
+        if (parts.Length != 2 || !double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) return null;
+        return parts[1] == "kHz" ? v * 1000 : v;
+    }
+
+    [ObservableProperty] private string _sdrFilter = "Auto";
+    [ObservableProperty] private string _sdrDeemphasis = "75 µs (Americas)";
+
+    /// <summary>FM: hear only this CTCSS tone or DCS code ("100.0", "CTCSS 100.0", "DCS 023", "D023"); empty for all.</summary>
+    [ObservableProperty] private string _sdrToneSquelch = "";
+
+    /// <summary>Fine tuning, in Hz above or below the signal's channel.</summary>
+    [ObservableProperty] private int _sdrFineHz;
+
+    private volatile int _sdrFine;
+    private SubAudio? _sdrToneWanted;
+    private readonly object _sdrToneLock = new();
+
+    partial void OnSdrFilterChanged(string value)
+    {
+        _s.SdrFilter = value;
+        _app.Save();
+        RestartSdr();
+    }
+
+    partial void OnSdrDeemphasisChanged(string value)
+    {
+        _s.SdrDeemphasis50 = value.StartsWith("50", StringComparison.Ordinal);
+        _app.Save();
+        RestartSdr();
+    }
+
+    partial void OnSdrToneSquelchChanged(string value)
+    {
+        var tone = SubAudio.Parse(value);
+        lock (_sdrToneLock) _sdrToneWanted = tone is { Kind: SubAudioKind.Nac } ? null : tone;
+        if (!string.IsNullOrWhiteSpace(value) && _sdrToneWanted is null)
+            Status = $"\"{value}\" isn't a CTCSS tone or DCS code; the tone squelch is off. Type 100.0 or CTCSS 100.0 for a tone, DCS 023 for a code.";
+    }
+
+    partial void OnSdrFineHzChanged(int value)
+    {
+        var clamped = Math.Clamp(value, -50_000, 50_000);
+        if (clamped != value)
+        {
+            SdrFineHz = clamped;
+            return;
+        }
+        _sdrFine = value;
+    }
+
+    [RelayCommand]
+    private void SdrFineUp() => SdrFineHz += FineStep;
+
+    [RelayCommand]
+    private void SdrFineDown() => SdrFineHz -= FineStep;
+
+    [RelayCommand]
+    private void SdrFineReset() => SdrFineHz = 0;
+
+    /// <summary>Fine tuning steps: 10 Hz for SSB and CW, 500 Hz otherwise.</summary>
+    private int FineStep => SdrMode is "USB" or "LSB" or "CW" ? 10 : 500;
+
+    private ListenOptions SdrOptions() => new(
+        FilterHz(SdrFilter),
+        SdrDeemphasis.StartsWith("50", StringComparison.Ordinal) ? 50 : 75);
+
+    private void RestartSdr()
+    {
+        if (IsSdrScanning) _ = ScanWithSdrAsync(_scanRows);
+        else if (IsSdrListening && SdrRow is { } row) _ = ListenWithSdrAsync(row);
+    }
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(StopSdrListeningCommand), nameof(StartCommand), nameof(RepeatCommand))]
     private bool _isSdrListening;
@@ -39,6 +127,9 @@ public sealed partial class SignalFinderViewModel
     [ObservableProperty] private double _sdrSnrDb;
 
     [ObservableProperty] private bool _sdrOpen;
+
+    /// <summary>The CTCSS tone or DCS code heard under the FM signal, if any.</summary>
+    [ObservableProperty] private string _sdrTone = "";
 
     private CancellationTokenSource? _sdrCts;
     private Task? _sdrTask;
@@ -76,8 +167,7 @@ public sealed partial class SignalFinderViewModel
         _s.SdrListenMode = value;
         _app.Save();
         // A different mode needs a new demodulator: start again on the same signal, or scan the same signals.
-        if (IsSdrScanning) _ = ScanWithSdrAsync(_scanRows);
-        else if (IsSdrListening && SdrRow is { } row) _ = ListenWithSdrAsync(row);
+        RestartSdr();
     }
 
     private bool CanListenWithSdr() => !IsClassifying;
@@ -112,6 +202,9 @@ public sealed partial class SignalFinderViewModel
         "FM" => ListenMode.Fm,
         "AM" => ListenMode.Am,
         "Wide FM" => ListenMode.WideFm,
+        "USB" => ListenMode.Usb,
+        "LSB" => ListenMode.Lsb,
+        "CW" => ListenMode.Cw,
         _ when row.Classified.StartsWith("AM", StringComparison.Ordinal) => ListenMode.Am,
         _ when row.Classified.StartsWith("Wide FM", StringComparison.Ordinal) => ListenMode.WideFm,
         _ when row.Classified.Length > 0 && !row.Classified.StartsWith("Nothing", StringComparison.Ordinal) => ListenMode.Fm,
@@ -120,7 +213,15 @@ public sealed partial class SignalFinderViewModel
         _ => ListenMode.Fm,
     };
 
-    private static string ModeName(ListenMode mode) => mode switch { ListenMode.Am => "AM", ListenMode.WideFm => "Wide FM", _ => "FM" };
+    private static string ModeName(ListenMode mode) => mode switch
+    {
+        ListenMode.Am => "AM",
+        ListenMode.WideFm => "Wide FM",
+        ListenMode.Usb => "USB",
+        ListenMode.Lsb => "LSB",
+        ListenMode.Cw => "CW",
+        _ => "FM",
+    };
 
     private async Task ListenWithSdrAsync(CandidateRow row)
     {
@@ -154,8 +255,9 @@ public sealed partial class SignalFinderViewModel
             ResumeHeldSweep();
             return;
         }
-        if (!TryBuildSweep(out var gains, out _)) gains = new SweepSettings(row.ChannelHz, row.ChannelHz + 1, 10_000, LnaDb, VgaDb, Amp);
+        if (!TryBuildSweep(out var gains, out _)) gains = new SweepSettings(row.ChannelHz, row.ChannelHz + 1, 10_000, LnaDb, VgaDb, Amp, IsRtl ? Ppm : 0);
         var mode = ModeFor(SdrMode, row);
+        var options = SdrOptions();
 
         var cts = new CancellationTokenSource();
         _sdrCts = cts;
@@ -180,12 +282,12 @@ public sealed partial class SignalFinderViewModel
                  (digital ? " It is digital, so it will sound like data noise: the SDR can't decode digital voice." : "");
         var folder = Path.Combine(_app.RecordingFolder, "SDR");
         var ui = Dispatcher.CurrentDispatcher;
-        _sdrTask = Task.Run(() => ListenLoopAsync(iq, row, gains, mode, folder, ui, cts.Token));
+        _sdrTask = Task.Run(() => ListenLoopAsync(iq, row, gains, mode, options, folder, ui, cts.Token));
     }
 
     private SweepPause? _sdrPause;
 
-    private async Task ListenLoopAsync(IIqSource iq, CandidateRow row, SweepSettings gains, ListenMode mode, string folder, Dispatcher ui, CancellationToken ct)
+    private async Task ListenLoopAsync(IIqSource iq, CandidateRow row, SweepSettings gains, ListenMode mode, ListenOptions options, string folder, Dispatcher ui, CancellationToken ct)
     {
         string? failure = null;
         var saved = new List<string>();
@@ -198,8 +300,10 @@ public sealed partial class SignalFinderViewModel
             var lastMeter = DateTime.MinValue;
             await foreach (var block in iq.StreamAsync(row.ChannelHz, gains, ct).ConfigureAwait(false))
             {
-                demod ??= new Demodulator(mode, block.SampleRate, row.ChannelHz - block.CenterHz);
+                demod ??= new Demodulator(mode, block.SampleRate, row.ChannelHz - block.CenterHz, options);
                 demod.SquelchDb = _sdrSquelch;
+                demod.ShiftHz = row.ChannelHz + _sdrFine - block.CenterHz;
+                lock (_sdrToneLock) demod.ToneSquelch = mode == ListenMode.Fm ? _sdrToneWanted : null;
                 var audio = demod.Process(block);
                 player.Volume = _sdrGain;
                 player.Add(audio);
@@ -213,14 +317,17 @@ public sealed partial class SignalFinderViewModel
                 if (DateTime.UtcNow - lastMeter > TimeSpan.FromMilliseconds(200))
                 {
                     lastMeter = DateTime.UtcNow;
-                    var (snr, open, file) = (demod.SnrDb, demod.IsOpen, recorder?.Recording);
+                    var (snr, open, file, tone, carrier, fine) = (demod.SnrDb, demod.IsOpen, recorder?.Recording, demod.DetectedTone, demod.CarrierOpen, _sdrFine);
                     var files = saved.Count + (recorder?.Saved.Count ?? 0);
                     _ = ui.BeginInvoke(() =>
                     {
                         if (SdrRow != row || !IsSdrListening) return;
                         SdrSnrDb = Math.Clamp(snr, 0, 40);
                         SdrOpen = open;
-                        SdrMeter = $"{row.Frequency} MHz · {ModeName(mode)} · {snr:0} dB · {(open ? "open" : "squelched")}" +
+                        SdrTone = tone?.ToString() ?? "";
+                        var state = open ? "open" : carrier ? "tone squelched" : "squelched";
+                        SdrMeter = $"{(row.ChannelHz + fine) / 1e6:0.00000} MHz · {ModeName(mode)} · {snr:0} dB · {state}" +
+                                   (tone is { } t ? $" · {t}" : "") +
                                    (file is not null ? " · recording" : "") + (files > 0 ? $" · {files} saved" : "");
                     });
                 }
@@ -273,6 +380,7 @@ public sealed partial class SignalFinderViewModel
         SdrMeter = "";
         SdrSnrDb = 0;
         SdrOpen = false;
+        SdrTone = "";
         if (resume) ResumeHeldSweep();
     }
 

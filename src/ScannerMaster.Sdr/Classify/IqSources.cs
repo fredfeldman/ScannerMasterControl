@@ -357,7 +357,7 @@ public sealed class ToolIqSource(SweepTool tool, string? folder = null) : IIqSou
         var count = samples is { } n ? string.Create(CultureInfo.InvariantCulture, $" -n {n}") : "";
         return tool == SweepTool.HackrfSweep
             ? string.Create(CultureInfo.InvariantCulture, $"-r {target} -f {centerHz} -s {rate}{count} -l {Math.Clamp(g.LnaDb / 8 * 8, 0, 40)} -g {Math.Clamp(g.VgaDb / 2 * 2, 0, 62)} -a {(g.Amp ? 1 : 0)}")
-            : string.Create(CultureInfo.InvariantCulture, $"-f {centerHz} -s {rate}{count} -g {Math.Clamp(g.LnaDb, 0, 50)} {target}");
+            : string.Create(CultureInfo.InvariantCulture, $"-f {centerHz} -s {rate}{count} -g {Math.Clamp(g.LnaDb, 0, 50)}{(g.Ppm != 0 ? $" -p {g.Ppm}" : "")} {target}");
     }
 
     private string FindExe() =>

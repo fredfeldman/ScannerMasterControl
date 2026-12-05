@@ -11,6 +11,14 @@ public enum KeyMode
     Release, // R
 }
 
+/// <summary>What AVD does to an item.</summary>
+public enum AvoidMode
+{
+    Permanent = 1,
+    Temporary = 2,
+    Stop = 3,
+}
+
 /// <summary>
 /// Builders for command lines (without the trailing CR). Commands with arguments that have
 /// not been confirmed on hardware are marked [verify]; check them with smc-probe before relying on them.
@@ -80,6 +88,34 @@ public static class UnidenCommands
         };
         return $"KEY,{code},{m}";
     }
+
+    /// <summary>
+    /// The HLD/AVD item type for a favorites-list element (its GLT tag): SYS, DEPT, or CHN for a talkgroup or
+    /// conventional channel. Null for anything else (favorites lists, sites).
+    /// </summary>
+    public static string? HoldAvoidType(string? gltTag) => gltTag switch
+    {
+        "SYS" => "SYS",
+        "DEPT" => "DEPT",
+        "TGID" or "CFREQ" => "CHN",
+        _ => null,
+    };
+
+    /// <summary>
+    /// HLD,[type],[index]: hold on a system, department or channel, by its GLT Index, as the BCDx36HP/SDS
+    /// specification gives it [verify] on an SDS100/200.
+    /// </summary>
+    public static string Hold(string type, uint index) => string.Create(CultureInfo.InvariantCulture, $"HLD,{CheckType(type)},{index}");
+
+    /// <summary>AVD,[type],[index],[status]: avoid (for good or until power-off) or stop avoiding [verify].</summary>
+    public static string Avoid(string type, uint index, AvoidMode mode) =>
+        string.Create(CultureInfo.InvariantCulture, $"AVD,{CheckType(type)},{index},{(int)mode}");
+
+    /// <summary>JPM,SCN_MODE,[index]: go to a channel and carry on scanning from there [verify].</summary>
+    public static string JumpToChannel(uint channelIndex) => string.Create(CultureInfo.InvariantCulture, $"JPM,SCN_MODE,{channelIndex}");
+
+    private static string CheckType(string type) =>
+        type is "SYS" or "DEPT" or "CHN" ? type : throw new ArgumentException("The type must be SYS, DEPT or CHN.", nameof(type));
 
     /// <summary>
     /// QSH: hold on one frequency in quick search. The BCDx36HP specification gives only "QSH,[FRQ]", which is

@@ -406,10 +406,19 @@
                                  ToolTip="Filter by channel, department, system, TGID, unit ID or service" />
                         <TextBlock Text="{Binding CallLogSummary}" Opacity="0.7" VerticalAlignment="Center" Margin="10,0,0,0" />
                     </DockPanel>
-                    <DataGrid ItemsSource="{Binding Calls}" AutoGenerateColumns="False" IsReadOnly="True"
+                    <DataGrid ItemsSource="{Binding Calls}" SelectedItem="{Binding SelectedCall}" AutoGenerateColumns="False" IsReadOnly="True"
                               HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False"
                               SelectionMode="Single" RowHeaderWidth="0"
                               Background="Transparent" RowBackground="Transparent" BorderThickness="0">
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Name this unit…" Command="{Binding NameUnitCommand}" />
+                                <MenuItem Header="Alert when this unit is heard" Command="{Binding WatchUnitCommand}" />
+                                <Separator />
+                                <MenuItem Header="Name this talkgroup…" Command="{Binding NameTalkgroupCommand}" />
+                                <MenuItem Header="Alert when this talkgroup is heard" Command="{Binding WatchTalkgroupCommand}" />
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="" Width="40">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -501,7 +510,23 @@
                         </TreeView.ItemContainerStyle>
                         <TreeView.ItemTemplate>
                             <HierarchicalDataTemplate DataType="{x:Type vm:ListNode}" ItemsSource="{Binding Children}">
-                                <StackPanel Orientation="Horizontal">
+                                <StackPanel Orientation="Horizontal" Background="Transparent"
+                                            Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=TreeView}}">
+                                    <StackPanel.ContextMenu>
+                                        <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Header="Hold here" Command="{Binding HoldNodeCommand}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            <MenuItem Header="Jump here and scan on" Command="{Binding JumpToNodeCommand}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            <Separator />
+                                            <MenuItem Header="Avoid" Command="{Binding AvoidNodeCommand}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            <MenuItem Header="Avoid until power-off" Command="{Binding AvoidNodeForNowCommand}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            <MenuItem Header="Stop avoiding" Command="{Binding UnavoidNodeCommand}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                        </ContextMenu>
+                                    </StackPanel.ContextMenu>
                                     <Border Style="{StaticResource Badge}" Background="#3A3F47" Margin="0,0,8,0"
                                             Visibility="{Binding Kind, Converter={StaticResource EmptyToCollapsed}}">
                                         <TextBlock Style="{StaticResource BadgeText}" Text="{Binding Kind}" />

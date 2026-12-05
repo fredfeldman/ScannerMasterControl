@@ -18,7 +18,8 @@ namespace ScannerMaster.Remote;
 /// Embedded web server for phone/tablet/PC remote access. Serves the browser UI and a small JSON
 /// API, and pushes live state with Server-Sent Events. Every /api route except login requires a
 /// session cookie; state-changing requests also need the X-SMC header, which a cross-site form or
-/// script can't send without a CORS preflight that this server never approves.
+/// script can't send without a CORS preflight that this server never approves. A session opened with the
+/// listen-only code may only read (GET) and sign out.
 /// </summary>
 public sealed class RemoteServer : IAsyncDisposable
 {
@@ -42,13 +43,18 @@ public sealed class RemoteServer : IAsyncDisposable
     private Task? _pushLoop;
     private int _dirty;
 
-    public RemoteServer(IRemoteBackend backend, string accessCode, int port = DefaultPort, bool loopbackOnly = false)
+    public RemoteServer(IRemoteBackend backend, string accessCode, int port = DefaultPort, bool loopbackOnly = false, string? listenCode = null)
     {
         _backend = backend;
         Port = port;
         LoopbackOnly = loopbackOnly;
-        Auth = new RemoteAuth(accessCode);
+        Auth = new RemoteAuth(accessCode, listenCode: listenCode);
     }
+
+    private int _audioListeners;
+
+    /// <summary>Browsers listening to a scanner's audio now.</summary>
+    public int AudioListeners => Volatile.Read(ref _audioListeners);
 
     public int Port { get; private set; }
 
@@ -179,6 +185,12 @@ public sealed class RemoteServer : IAsyncDisposable
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
             return Task.CompletedTask;
         }
+        if (!HttpMethods.IsGet(ctx.Request.Method) && !path.Equals("/api/logout", StringComparison.OrdinalIgnoreCase) &&
+            !Auth.CanControl(ctx.Request.Cookies[CookieName]))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return ctx.Response.WriteAsJsonAsync(new { ok = false, message = "This access code is for listening only." }, Json);
+        }
         ctx.Response.Headers.CacheControl = "no-store";
         return next(ctx);
     }
@@ -224,6 +236,9 @@ public sealed class RemoteServer : IAsyncDisposable
     private sealed record LoginRequest(string? Code);
     private sealed record KeyRequest(string? Key, bool Long);
     private sealed record LevelRequest(string? Kind, int Value);
+    private sealed record TuneRequest(double Mhz, string? Mode);
+
+    private static readonly HashSet<string> AllowedModes = ["AUTO", "FM", "NFM", "WFM", "FMB", "AM", "USB", "LSB", "CW"];
 
     private void MapApi(WebApplication app)
     {
@@ -233,7 +248,7 @@ public sealed class RemoteServer : IAsyncDisposable
             try { req = await ctx.Request.ReadFromJsonAsync<LoginRequest>(Json); }
             catch (JsonException) { return Results.BadRequest(); }
 
-            var outcome = Auth.TryLogin(ctx.Connection.RemoteIpAddress, req?.Code, out var token, out var retry);
+            var outcome = Auth.TryLogin(ctx.Connection.RemoteIpAddress, req?.Code, out var token, out var retry, out var canControl);
             switch (outcome)
             {
                 case RemoteAuth.LoginOutcome.Ok:
@@ -245,8 +260,8 @@ public sealed class RemoteServer : IAsyncDisposable
                         MaxAge = RemoteAuth.SessionLifetime,
                         Path = "/",
                     });
-                    Log?.Invoke($"Remote login from {ctx.Connection.RemoteIpAddress}");
-                    return Results.Ok(new { ok = true });
+                    Log?.Invoke($"Remote login from {ctx.Connection.RemoteIpAddress}{(canControl ? "" : " (listen only)")}");
+                    return Results.Ok(new { ok = true, control = canControl });
                 case RemoteAuth.LoginOutcome.LockedOut:
                     Log?.Invoke($"Remote login locked out for {ctx.Connection.RemoteIpAddress}");
                     ctx.Response.Headers.RetryAfter = ((int)Math.Ceiling(retry.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -266,6 +281,22 @@ public sealed class RemoteServer : IAsyncDisposable
         });
 
         app.MapGet("/api/scanners", async () => Results.Json(await _backend.GetScannersAsync(), Json));
+
+        app.MapGet("/api/me", (HttpContext ctx) => Results.Json(new { control = Auth.CanControl(ctx.Request.Cookies[CookieName]) }, Json));
+
+        app.MapPost("/api/scanners/{id}/tune", async (string id, HttpContext ctx) =>
+        {
+            TuneRequest? req;
+            try { req = await ctx.Request.ReadFromJsonAsync<TuneRequest>(Json); }
+            catch (JsonException) { return Results.BadRequest(); }
+            if (req is null || !double.IsFinite(req.Mhz) || req.Mhz is < 0.1 or > 6000)
+                return Results.BadRequest(new { ok = false, message = "Enter a frequency in MHz." });
+            var mode = string.IsNullOrWhiteSpace(req.Mode) ? null : req.Mode.Trim().ToUpperInvariant();
+            if (mode is not null && !AllowedModes.Contains(mode)) return Results.BadRequest(new { ok = false, message = "Unknown mode." });
+            return ToResult(await _backend.TuneAsync(id, (long)Math.Round(req.Mhz * 1e6), mode is "AUTO" ? null : mode));
+        });
+
+        app.MapGet("/api/scanners/{id}/live", ServeAudioAsync);
 
         app.MapGet("/api/calls", (string? scanner, string? filter, int? limit) =>
             Results.Json(_backend.GetCalls(string.IsNullOrWhiteSpace(scanner) ? null : scanner, filter, Math.Clamp(limit ?? 100, 1, 500)), Json));
@@ -303,6 +334,53 @@ public sealed class RemoteServer : IAsyncDisposable
 
     private static IResult ToResult(RemoteResult r) =>
         Results.Json(new { ok = r.Ok, message = r.Message }, statusCode: r.Ok ? StatusCodes.Status200OK : StatusCodes.Status409Conflict);
+
+    // ------------------------------------------------------------------ live audio
+
+    /// <summary>
+    /// Streams a scanner's audio until the browser stops reading: frames of a 4-byte sample rate, a 4-byte length
+    /// (both little-endian) and that many bytes of 16-bit mono PCM. Blocks the browser can't keep up with are dropped.
+    /// </summary>
+    private async Task ServeAudioAsync(string id, HttpContext ctx)
+    {
+        var queue = Channel.CreateBounded<(byte[] Data, int Rate)>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+        using var subscription = _backend.ListenToAudio(id, (data, rate) => queue.Writer.TryWrite((data.ToArray(), rate)));
+        if (subscription is null)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            await ctx.Response.WriteAsJsonAsync(new { ok = false, message = "This scanner has no audio. Choose an audio source on its tab in the app." }, Json);
+            return;
+        }
+        ctx.Response.ContentType = "application/octet-stream";
+        ctx.Response.Headers.CacheControl = "no-store";
+        ctx.Response.Headers["X-Accel-Buffering"] = "no";
+        ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        Interlocked.Increment(ref _audioListeners);
+        var ct = ctx.RequestAborted;
+        var header = new byte[8];
+        try
+        {
+            await ctx.Response.StartAsync(ct);
+            await ctx.Response.Body.FlushAsync(ct);   // StartAsync alone leaves the headers queued until the first block
+            while (await queue.Reader.WaitToReadAsync(ct))
+            {
+                while (queue.Reader.TryRead(out var block))
+                {
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header, block.Rate);
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(4), block.Data.Length);
+                    await ctx.Response.Body.WriteAsync(header, ct);
+                    await ctx.Response.Body.WriteAsync(block.Data, ct);
+                }
+                await ctx.Response.Body.FlushAsync(ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        finally
+        {
+            Interlocked.Decrement(ref _audioListeners);
+        }
+    }
 
     // ------------------------------------------------------------------ Server-Sent Events
 

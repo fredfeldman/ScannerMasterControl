@@ -14,6 +14,8 @@ const state = {
   events: null,
   editedAt: { volume: 0, squelch: 0 },
   playingId: null,
+  control: true,   // false when signed in with the listen-only code
+  live: null,      // { id, abort, ctx, next } while listening
 };
 
 // ------------------------------------------------------------------ helpers
@@ -79,6 +81,7 @@ function timeText(iso) {
 
 function showLogin(message) {
   if (state.events) { state.events.close(); state.events = null; }
+  stopListening();
   $('#app').hidden = true;
   $('#login').hidden = false;
   $('#login-error').textContent = message || '';
@@ -145,6 +148,9 @@ async function start() {
   if (!state.scanners.length) {
     try { state.scanners = await (await api('/api/scanners')).json(); } catch { return; }
   }
+  try { state.control = (await (await api('/api/me')).json()).control !== false; } catch { state.control = true; }
+  document.body.classList.toggle('listen-only', !state.control);
+  $('#listen-only').hidden = state.control;
   chooseDefaultSelection();
   render();
   connectEvents();
@@ -191,6 +197,7 @@ function setLink(up) {
 
 function select(id) {
   if (state.selected === id) return;
+  stopListening();
   state.selected = id;
   localStorage.setItem('smc.selected', id);
   render();
@@ -279,7 +286,7 @@ function renderScanner(s) {
   $('#ch-avoid').hidden = !s.channelAvoided;
   $('#rec').hidden = !s.recording;
 
-  for (const b of document.querySelectorAll('#keys button.key')) b.disabled = !s.isConnected;
+  for (const b of document.querySelectorAll('#keys button.key, #tune-form button')) b.disabled = !s.isConnected;
   for (const kind of ['volume', 'squelch']) {
     const input = document.getElementById(kind);
     input.disabled = !s.isConnected;
@@ -343,8 +350,8 @@ document.querySelectorAll('#keys button.key').forEach(bindKey);
 
 // PC shortcuts: digits = keypad, ← → = knob, Space = knob push (not while typing).
 document.addEventListener('keydown', (e) => {
-  if (state.selected === 'all' || !current() || !current().isConnected) return;
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!state.control || state.selected === 'all' || !current() || !current().isConnected) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === ' ' && e.target instanceof HTMLButtonElement) return; // Space activates the focused button instead
   const map = { ArrowLeft: '<', ArrowRight: '>', ' ': '^' };
   const key = /^[0-9]$/.test(e.key) ? e.key : map[e.key];
@@ -367,6 +374,120 @@ for (const kind of ['volume', 'squelch']) {
     const s = current();
     if (s) post(`/api/scanners/${encodeURIComponent(s.id)}/level`, { kind, value: Number(input.value) });
   });
+}
+
+// ------------------------------------------------------------------ tune
+
+$('#tune-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const s = current();
+  const mhz = Number($('#tune-mhz').value.trim().replace(',', '.'));
+  if (!s) return;
+  if (!Number.isFinite(mhz) || mhz <= 0) { toast('Enter a frequency in MHz, e.g. 154.43'); return; }
+  const mode = $('#tune-mode').value || null;
+  const r = await post(`/api/scanners/${encodeURIComponent(s.id)}/tune`, { mhz, mode });
+  if (r.ok) toast(`Holding on ${mhz.toFixed(4)} MHz`);
+});
+
+// ------------------------------------------------------------------ live audio
+
+// The app streams frames of [int32 LE sample rate][int32 LE length][16-bit mono PCM]. They are queued about a
+// quarter second ahead so network jitter doesn't cause gaps; if playback falls more than 1.5 s behind it catches up.
+const LIVE_LEAD_S = 0.25;
+const LIVE_MAX_LAG_S = 1.5;
+
+$('#listen').addEventListener('click', () => {
+  if (state.live) stopListening();
+  else startListening();
+});
+
+function setListenUi(on, text) {
+  const b = $('#listen');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? '■ Stop listening' : '▶ Listen live';
+  setText('listen-state', text || '');
+}
+
+function stopListening() {
+  const live = state.live;
+  if (!live) return;
+  state.live = null;
+  live.abort.abort();
+  live.ctx.close().catch(() => {});
+  setListenUi(false);
+}
+
+async function startListening() {
+  const s = current();
+  if (!s) return;
+  if (state.playingId !== null) { player.pause(); state.playingId = null; renderCalls(); }
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) { toast('This browser cannot play live audio.'); return; }
+  // Created in the click so mobile browsers allow sound.
+  const live = { id: s.id, abort: new AbortController(), ctx: new AudioCtx(), next: -1 };
+  live.ctx.resume().catch(() => {});
+  state.live = live;
+  setListenUi(true, 'Connecting…');
+  let res;
+  try {
+    res = await api(`/api/scanners/${encodeURIComponent(s.id)}/live`, { signal: live.abort.signal });
+  } catch (e) {
+    if (state.live === live) { stopListening(); if (e.message !== 'signed out') toast('Cannot reach Scanner Master Control.'); }
+    return;
+  }
+  if (!res.ok || !res.body) {
+    let message = 'Live audio is not available.';
+    try { message = (await res.json()).message || message; } catch { /* not JSON */ }
+    if (state.live === live) stopListening();
+    toast(message);
+    return;
+  }
+  setListenUi(true, 'Live');
+  const reader = res.body.getReader();
+  let buf = new Uint8Array(0);
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done || state.live !== live) break;
+      buf = concat(buf, value);
+      let off = 0;
+      while (buf.length - off >= 8) {
+        const view = new DataView(buf.buffer, buf.byteOffset + off);
+        const rate = view.getInt32(0, true);
+        const len = view.getInt32(4, true);
+        if (buf.length - off - 8 < len) break;
+        playPcm(live, buf.subarray(off + 8, off + 8 + len), rate);
+        off += 8 + len;
+      }
+      buf = buf.slice(off);
+    }
+  } catch { /* aborted or connection lost */ }
+  if (state.live === live) { stopListening(); toast('Live audio stopped.'); }
+}
+
+function concat(a, b) {
+  if (!a.length) return b;
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a);
+  out.set(b, a.length);
+  return out;
+}
+
+function playPcm(live, bytes, rate) {
+  const n = bytes.length >> 1;
+  if (!n || rate < 3000 || rate > 768000) return;
+  const ctx = live.ctx;
+  const buffer = ctx.createBuffer(1, n, rate);
+  const ch = buffer.getChannelData(0);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, n * 2);
+  for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+  const now = ctx.currentTime;
+  if (live.next < now || live.next - now > LIVE_MAX_LAG_S) live.next = now + LIVE_LEAD_S;
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(ctx.destination);
+  src.start(live.next);
+  live.next += buffer.duration;
 }
 
 // ------------------------------------------------------------------ calls

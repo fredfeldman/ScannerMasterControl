@@ -1,0 +1,382 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Threading.Channels;
+
+namespace ScannerMaster.Core;
+
+/// <summary>Where finished calls can be sent.</summary>
+public enum UploadKind
+{
+    /// <summary>A self-hosted rdio-scanner server (its /api/call-upload, with an API key made in its admin page).</summary>
+    RdioScanner,
+
+    /// <summary>OpenMHz (api.openmhz.com/{short name}/upload, with the system's API key).</summary>
+    OpenMhz,
+
+    /// <summary>Broadcastify Calls (needs a Calls system ID and API key from Broadcastify).</summary>
+    Broadcastify,
+}
+
+/// <summary>One finished call to upload: its recording and what the scanner said about it.</summary>
+public sealed record UploadCall(
+    string AudioPath,
+    DateTimeOffset Start,
+    double Seconds,
+    long Talkgroup,
+    long? Unit,
+    long? FrequencyHz,
+    string? System,
+    string? TalkgroupLabel,
+    string Scanner)
+{
+    /// <summary>
+    /// The call as an upload, or null when it can't be one: no recording, or no talkgroup number (the call services
+    /// file calls by talkgroup, so conventional channels aren't sent).
+    /// </summary>
+    public static UploadCall? From(string scanner, string? audioPath, DateTimeOffset start, DateTimeOffset? end,
+        string? system, string? talkgroupId, string? talkgroupLabel, string? unitId, long? frequencyHz)
+    {
+        if (string.IsNullOrEmpty(audioPath) || !TryNumber(talkgroupId, out var tg)) return null;
+        long? unit = TryNumber(unitId, out var u) ? u : null;
+        var seconds = end is { } e ? Math.Max(0, (e - start).TotalSeconds) : 0;
+        return new UploadCall(audioPath, start, seconds, tg, unit, frequencyHz, system, talkgroupLabel, scanner);
+    }
+
+    private static bool TryNumber(string? text, out long value) =>
+        long.TryParse(text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out value);
+}
+
+/// <summary>One upload destination as the user set it up.</summary>
+public sealed record UploadTarget(
+    UploadKind Kind,
+    bool Enabled,
+    string Url,
+    string ApiKey,
+    string SystemId,
+    string Systems = "",
+    string Talkgroups = "")
+{
+    public const string DefaultOpenMhzServer = "https://api.openmhz.com";
+    public const string BroadcastifyUrl = "https://api.broadcastify.com/call-upload";
+
+    /// <summary>Whether the call belongs here: its system is one listed (or none are), and so is its talkgroup.</summary>
+    public bool Wants(UploadCall call)
+    {
+        if (!Enabled) return false;
+        var systems = Systems.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (systems.Length > 0 && !systems.Any(s => string.Equals(s, call.System?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return TalkgroupFilter.Parse(Talkgroups) is not { Count: > 0 } ranges || ranges.Any(r => call.Talkgroup >= r.From && call.Talkgroup <= r.To);
+    }
+
+    /// <summary>What is missing before this can upload, or null when it is ready.</summary>
+    public string? Problem() => Kind switch
+    {
+        _ when string.IsNullOrWhiteSpace(ApiKey) => "needs an API key",
+        UploadKind.RdioScanner when !Uri.TryCreate(Url, UriKind.Absolute, out _) => "needs the server's address, e.g. http://192.168.1.20:3000",
+        UploadKind.RdioScanner when !long.TryParse(SystemId, out _) => "needs the rdio-scanner system ID (a number)",
+        UploadKind.OpenMhz when string.IsNullOrWhiteSpace(SystemId) => "needs the OpenMHz system short name",
+        UploadKind.Broadcastify when !long.TryParse(SystemId, out _) => "needs the Broadcastify Calls system ID (a number)",
+        _ => null,
+    };
+
+    public string Name => Kind switch
+    {
+        UploadKind.RdioScanner => "rdio-scanner",
+        UploadKind.OpenMhz => "OpenMHz",
+        _ => "Broadcastify Calls",
+    };
+}
+
+/// <summary>Talkgroup lists written "1000, 1200..1299, 3000-3010".</summary>
+public static class TalkgroupFilter
+{
+    public static List<(long From, long To)> Parse(string? text)
+    {
+        var list = new List<(long, long)>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+        foreach (var part in text.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var bits = part.Split(["..", "-"], 2, StringSplitOptions.TrimEntries);
+            if (!long.TryParse(bits[0], NumberStyles.None, CultureInfo.InvariantCulture, out var from)) continue;
+            var to = from;
+            if (bits.Length == 2 && !long.TryParse(bits[1], NumberStyles.None, CultureInfo.InvariantCulture, out to)) continue;
+            list.Add(from <= to ? (from, to) : (to, from));
+        }
+        return list;
+    }
+}
+
+/// <summary>
+/// The HTTP requests each service expects (the same fields trunk-recorder's uploaders send). rdio-scanner takes the
+/// WAV as it is; OpenMHz and Broadcastify want AAC in an M4A file.
+/// </summary>
+public static class UploadRequests
+{
+    public static HttpRequestMessage RdioScanner(UploadTarget t, UploadCall c, byte[] wav)
+    {
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent(t.ApiKey), "key" },
+            { new StringContent(t.SystemId.Trim()), "system" },
+            { new StringContent(Num(c.Talkgroup)), "talkgroup" },
+            { new StringContent(Num(c.Start.ToUnixTimeSeconds())), "dateTime" },
+        };
+        if (c.FrequencyHz is { } f) form.Add(new StringContent(Num(f)), "frequency");
+        if (c.Unit is { } u) form.Add(new StringContent(Num(u)), "source");
+        if (!string.IsNullOrWhiteSpace(c.System)) form.Add(new StringContent(c.System), "systemLabel");
+        if (!string.IsNullOrWhiteSpace(c.TalkgroupLabel)) form.Add(new StringContent(c.TalkgroupLabel), "talkgroupLabel");
+        var name = Path.GetFileName(c.AudioPath);
+        form.Add(new StringContent(name), "audioName");
+        form.Add(new StringContent("audio/wav"), "audioType");
+        form.Add(File(wav, "audio/wav"), "audio", name);
+        return new HttpRequestMessage(HttpMethod.Post, t.Url.TrimEnd('/') + "/api/call-upload") { Content = form };
+    }
+
+    public static HttpRequestMessage OpenMhz(UploadTarget t, UploadCall c, byte[] m4a)
+    {
+        var server = string.IsNullOrWhiteSpace(t.Url) ? UploadTarget.DefaultOpenMhzServer : t.Url.TrimEnd('/');
+        var start = c.Start.ToUnixTimeSeconds();
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent(t.ApiKey), "api_key" },
+            { new StringContent(Num(c.Talkgroup)), "talkgroup_num" },
+            { new StringContent(Num(c.FrequencyHz ?? 0)), "freq" },
+            { new StringContent(Num(start)), "start_time" },
+            { new StringContent(Num(start + (long)Math.Ceiling(c.Seconds))), "stop_time" },
+            { new StringContent(c.Seconds.ToString("0.###", CultureInfo.InvariantCulture)), "call_length" },
+            { new StringContent("0"), "emergency" },
+            { new StringContent("0"), "error_count" },
+            { new StringContent("0"), "spike_count" },
+            { new StringContent("[]"), "patch_list" },
+            { new StringContent(SourceList(c)), "source_list" },
+            { new StringContent("[]"), "freq_list" },
+        };
+        form.Add(File(m4a, "audio/aac"), "call", Path.ChangeExtension(Path.GetFileName(c.AudioPath), ".m4a"));
+        return new HttpRequestMessage(HttpMethod.Post, $"{server}/{Uri.EscapeDataString(t.SystemId.Trim())}/upload") { Content = form };
+    }
+
+    private static string SourceList(UploadCall c) =>
+        c.Unit is { } u ? JsonSerializer.Serialize(new[] { new { pos = 0.0, src = u, emergency = 0, signal_system = "", tag = "" } }) : "[]";
+
+    /// <summary>Broadcastify's first step: describes the call and gets back "0 {url}" to PUT the audio to.</summary>
+    public static HttpRequestMessage BroadcastifyStart(UploadTarget t, UploadCall c)
+    {
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent(t.ApiKey), "apiKey" },
+            { new StringContent(t.SystemId.Trim()), "systemId" },
+            { new StringContent(c.Seconds.ToString("0.##", CultureInfo.InvariantCulture)), "callDuration" },
+            { new StringContent(Num(c.Start.ToUnixTimeSeconds())), "ts" },
+            { new StringContent(Num(c.Talkgroup)), "tg" },
+            { new StringContent(Num(c.Unit ?? 0)), "src" },
+            { new StringContent(((c.FrequencyHz ?? 0) / 1e6).ToString("0.######", CultureInfo.InvariantCulture)), "freq" },
+            { new StringContent("m4a"), "enc" },
+        };
+        return new HttpRequestMessage(HttpMethod.Post, string.IsNullOrWhiteSpace(t.Url) ? UploadTarget.BroadcastifyUrl : t.Url) { Content = form };
+    }
+
+    /// <summary>The URL from Broadcastify's reply, or null with what it said instead.</summary>
+    public static string? BroadcastifyUploadUrl(string reply, out string message)
+    {
+        reply = reply.Trim();
+        message = reply;
+        var space = reply.IndexOf(' ');
+        if (space > 0 && reply[..space] == "0" && Uri.TryCreate(reply[(space + 1)..].Trim(), UriKind.Absolute, out var url))
+            return url.ToString();
+        // "1 SKIPPED---ALREADY-RECEIVED-THIS-CALL" and the like: another uploader sent it first.
+        return null;
+    }
+
+    public static HttpRequestMessage BroadcastifyAudio(string url, byte[] m4a) =>
+        new(HttpMethod.Put, url) { Content = File(m4a, "audio/aac") };
+
+    private static ByteArrayContent File(byte[] data, string type)
+    {
+        var content = new ByteArrayContent(data);
+        content.Headers.ContentType = new MediaTypeHeaderValue(type);
+        return content;
+    }
+
+    private static string Num(long n) => n.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// Sends finished calls to the user's upload targets in the background, one at a time, retrying a failed upload
+/// up to three times (after 10 s, 1 min, 5 min). Calls that arrive while the queue is full (500) are dropped.
+/// </summary>
+public sealed class CallUploader : IAsyncDisposable
+{
+    private static readonly TimeSpan[] RetryAfter = [TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5)];
+
+    private readonly HttpClient _http;
+    private readonly Func<string, CancellationToken, Task<byte[]>> _toM4a;
+    private readonly Channel<(UploadCall Call, UploadTarget Target, int Attempt)> _queue =
+        Channel.CreateBounded<(UploadCall, UploadTarget, int)>(new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.DropWrite });
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Task _worker;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private volatile IReadOnlyList<UploadTarget> _targets = [];
+    private int _sent, _failed, _pending;
+
+    /// <param name="toM4a">Turns a WAV file into AAC in an M4A container (for OpenMHz and Broadcastify).</param>
+    public CallUploader(HttpClient http, Func<string, CancellationToken, Task<byte[]>> toM4a, Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        _http = http;
+        _toM4a = toM4a;
+        _delay = delay ?? Task.Delay;
+        _worker = Task.Run(WorkAsync);
+    }
+
+    /// <summary>Something worth showing the user ("OpenMHz: sent TG 1234", "Broadcastify Calls: 401 …").</summary>
+    public event Action<string>? Log;
+
+    /// <summary>Counts changed.</summary>
+    public event Action? Changed;
+
+    public int Sent => Volatile.Read(ref _sent);
+    public int Failed => Volatile.Read(ref _failed);
+    public int Pending => Volatile.Read(ref _pending);
+
+    public IReadOnlyList<UploadTarget> Targets
+    {
+        get => _targets;
+        set => _targets = value;
+    }
+
+    /// <summary>Queues the call for every enabled target that wants it; returns how many.</summary>
+    public int Enqueue(UploadCall call)
+    {
+        var n = 0;
+        foreach (var t in _targets)
+        {
+            if (!t.Wants(call) || t.Problem() is not null) continue;
+            if (!_queue.Writer.TryWrite((call, t, 0))) break;
+            Interlocked.Increment(ref _pending);
+            n++;
+        }
+        if (n > 0) Changed?.Invoke();
+        return n;
+    }
+
+    private async Task WorkAsync()
+    {
+        var ct = _cts.Token;
+        try
+        {
+            await foreach (var (call, target, attempt) in _queue.Reader.ReadAllAsync(ct))
+            {
+                string? error;
+                try
+                {
+                    error = await SendAsync(target, call, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    error = ex is HttpRequestException or TaskCanceledException ? $"can't reach the server ({ex.Message})" : ex.Message;
+                }
+                if (error is null)
+                {
+                    Interlocked.Increment(ref _sent);
+                    Interlocked.Decrement(ref _pending);
+                    Log?.Invoke($"{target.Name}: sent TG {call.Talkgroup} ({call.Start.ToLocalTime():HH:mm:ss})");
+                }
+                else if (attempt < RetryAfter.Length && !error.StartsWith("rejected", StringComparison.Ordinal))
+                {
+                    Log?.Invoke($"{target.Name}: {error}; trying again in {Describe(RetryAfter[attempt])}");
+                    _ = RetryLaterAsync(call, target, attempt + 1, RetryAfter[attempt], ct);
+                }
+                else
+                {
+                    Interlocked.Increment(ref _failed);
+                    Interlocked.Decrement(ref _pending);
+                    Log?.Invoke($"{target.Name}: gave up on TG {call.Talkgroup} at {call.Start.ToLocalTime():HH:mm:ss}: {error}");
+                }
+                Changed?.Invoke();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task RetryLaterAsync(UploadCall call, UploadTarget target, int attempt, TimeSpan wait, CancellationToken ct)
+    {
+        try
+        {
+            await _delay(wait, ct);
+            if (!_queue.Writer.TryWrite((call, target, attempt)))
+            {
+                Interlocked.Increment(ref _failed);
+                Interlocked.Decrement(ref _pending);
+                Changed?.Invoke();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private static string Describe(TimeSpan t) => t.TotalMinutes >= 1 ? $"{t.TotalMinutes:0} min" : $"{t.TotalSeconds:0} s";
+
+    /// <summary>Sends one call; null when it went, otherwise why not ("rejected: …" isn't worth retrying).</summary>
+    private async Task<string?> SendAsync(UploadTarget t, UploadCall c, CancellationToken ct)
+    {
+        if (!System.IO.File.Exists(c.AudioPath)) return "rejected: the recording has been deleted";
+        switch (t.Kind)
+        {
+            case UploadKind.RdioScanner:
+            {
+                var wav = await System.IO.File.ReadAllBytesAsync(c.AudioPath, ct);
+                using var res = await _http.SendAsync(UploadRequests.RdioScanner(t, c, wav), ct);
+                return await ProblemAsync(res, ct);
+            }
+            case UploadKind.OpenMhz:
+            {
+                var m4a = await _toM4a(c.AudioPath, ct);
+                using var res = await _http.SendAsync(UploadRequests.OpenMhz(t, c, m4a), ct);
+                return await ProblemAsync(res, ct);
+            }
+            default:
+            {
+                string reply;
+                using (var res = await _http.SendAsync(UploadRequests.BroadcastifyStart(t, c), ct))
+                {
+                    if (await ProblemAsync(res, ct) is { } p) return p;
+                    reply = await res.Content.ReadAsStringAsync(ct);
+                }
+                if (UploadRequests.BroadcastifyUploadUrl(reply, out var message) is not { } url)
+                    return message.Contains("SKIPPED", StringComparison.OrdinalIgnoreCase) ? null : $"rejected: {message}";
+                var m4a = await _toM4a(c.AudioPath, ct);
+                using var put = await _http.SendAsync(UploadRequests.BroadcastifyAudio(url, m4a), ct);
+                return await ProblemAsync(put, ct);
+            }
+        }
+    }
+
+    private static async Task<string?> ProblemAsync(HttpResponseMessage res, CancellationToken ct)
+    {
+        if (res.IsSuccessStatusCode) return null;
+        var body = "";
+        try { body = (await res.Content.ReadAsStringAsync(ct)).Trim(); } catch { /* no body */ }
+        if (body.Length > 200) body = body[..200] + "…";
+        var text = $"{(int)res.StatusCode} {res.ReasonPhrase}{(body.Length > 0 ? ": " + body : "")}";
+        // A wrong key, address or system won't come right by trying again.
+        return res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.BadRequest
+            ? "rejected: " + text
+            : text;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _queue.Writer.TryComplete();
+        await _cts.CancelAsync();
+        try { await _worker; } catch { /* stopping */ }
+        _cts.Dispose();
+    }
+
+    /// <summary>A short summary for the status line.</summary>
+    public string Summary() => $"{Sent} sent, {Pending} waiting, {Failed} failed";
+}

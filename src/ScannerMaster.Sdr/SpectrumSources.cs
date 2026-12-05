@@ -38,7 +38,8 @@ internal static class ToolProcess
 /// <param name="LnaDb">HackRF LNA (IF) gain 0-40 dB in 8 dB steps; RTL-SDR/SoapySDR: overall gain.</param>
 /// <param name="VgaDb">HackRF VGA (baseband) gain 0-62 dB in 2 dB steps.</param>
 /// <param name="Amp">HackRF RF amplifier (+11 dB). Off by default: strong local signals overload it.</param>
-public sealed record SweepSettings(long StartHz, long StopHz, double BinHz, int LnaDb = 16, int VgaDb = 20, bool Amp = false)
+/// <param name="Ppm">An RTL-SDR's frequency correction in parts per million (its crystal is often off by tens).</param>
+public sealed record SweepSettings(long StartHz, long StopHz, double BinHz, int LnaDb = 16, int VgaDb = 20, bool Amp = false, int Ppm = 0)
 {
     public long SpanHz => StopHz - StartHz;
 }
@@ -152,7 +153,7 @@ public sealed class SweepToolSource : ISpectrumSource
                 return string.Create(c, $"-f {lo}:{hi} -w {bin:0} -l {Math.Clamp(s.LnaDb / 8 * 8, 0, 40)} -g {Math.Clamp(s.VgaDb / 2 * 2, 0, 62)} -a {(s.Amp ? 1 : 0)}");
             case SweepTool.RtlPower:
                 // Output "-" is standard output; 1 s integration.
-                return string.Create(c, $"-f {s.StartHz}:{s.StopHz}:{s.BinHz:0} -i 1 -g {Math.Clamp(s.LnaDb, 0, 50)} -");
+                return string.Create(c, $"-f {s.StartHz}:{s.StopHz}:{s.BinHz:0} -i 1 -g {Math.Clamp(s.LnaDb, 0, 50)}{(s.Ppm != 0 ? $" -p {s.Ppm}" : "")} -");
             default:
                 // Continuous, rtl_power-style CSV on standard output, 1 s integration.
                 return string.Create(c, $"-f {s.StartHz}:{s.StopHz} -B {s.BinHz:0} -t 1 -c -F rtl_power -g {Math.Clamp(s.LnaDb, 0, 70)}");
