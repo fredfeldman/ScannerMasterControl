@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.27.0 (2026-12-04)
 
 ### Fixes
 - **Settings and lists survive a crash or power cut.** settings.json and saved frequency lists are now written to a temporary file and swapped in, keeping the copy before as .bak. A file that can't be read is kept as .bad-<time>, and the copy before it is used, with a message saying so. Before, a damaged settings.json was silently replaced by default settings, losing every scanner profile.
