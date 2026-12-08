@@ -104,8 +104,8 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
     }
 
     private void UpdateSummary() => CallSummary = CallFilter.Trim().Length == 0
-        ? $"{Calls.Count:N0} latest calls"
-        : $"{Calls.Count:N0}{(Calls.Count == MaxCalls ? "+" : "")} calls match";
+        ? Calls.Count == 1 ? "1 latest call" : $"{Calls.Count:N0} latest calls"
+        : Calls.Count == 1 ? "1 call matches" : $"{Calls.Count:N0}{(Calls.Count == MaxCalls ? "+" : "")} calls match";
 
     internal void Add(string scanner, CallRecord call, string? audioPath, long id)
     {

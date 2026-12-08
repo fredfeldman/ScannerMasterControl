@@ -96,9 +96,10 @@ public sealed partial class SpeechToTextViewModel : ObservableObject, IAsyncDisp
     private void UpdateStatus()
     {
         if (IsDownloading) return;
+        var waiting = Volatile.Read(ref _waiting);
         Status = !ModelReady ? $"Download the model first ({Model.SizeMb} MB, once). Speech to text runs on this PC; nothing is sent anywhere."
+            : waiting > 0 ? $"{waiting:N0} call(s) waiting to be turned into text…"   // earlier calls are worked through even when it's off
             : !Enabled ? "Off. Tick it to turn new recorded calls into text."
-            : Volatile.Read(ref _waiting) > 0 ? $"{Volatile.Read(ref _waiting):N0} call(s) waiting to be turned into text…"
             : "On: new recorded calls are turned into text.";
     }
 
