@@ -19,7 +19,7 @@
         </DockPanel>
 
         <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Foreground="Gray" TextWrapping="Wrap"
-                   Text="Each recorded call with a talkgroup number is sent when it ends (conventional channels aren't). Calls need recording turned on for their scanner. Leave Systems and Talkgroups empty to send everything, or list them, e.g. 1000, 1200..1299. API keys are stored encrypted for your Windows account." />
+                   Text="Each recorded call is sent when it ends: trunked calls by talkgroup, conventional ones only on the channels listed for the service. What happened shows in each scanner's call log. Calls need recording turned on for their scanner. Leave Systems and Talkgroups empty to send everything, or list them, e.g. 1000, 1200..1299. API keys are stored encrypted for your Windows account." />
 
         <Grid>
             <Grid.ColumnDefinitions>
@@ -51,6 +51,10 @@
                                             <Button DockPanel.Dock="Right" Content="Remove"
                                                     Command="{Binding DataContext.RemoveTargetCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}" />
+                                            <Button DockPanel.Dock="Right" Content="Send test" Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.TestTargetCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip="Send your latest recorded call to this service now, to check the address and API key" />
                                             <CheckBox IsChecked="{Binding Enabled}" VerticalAlignment="Center" Margin="0,0,8,0"
                                                       AutomationProperties.Name="Upload to this target" />
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
@@ -63,6 +67,7 @@
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
+                                                <RowDefinition />
                                                 <RowDefinition />
                                                 <RowDefinition />
                                                 <RowDefinition />
@@ -82,8 +87,14 @@
                                             <TextBlock Grid.Row="2" Grid.Column="2" Text="Talkgroups" VerticalAlignment="Center" Margin="12,3,8,3" />
                                             <TextBox Grid.Row="2" Grid.Column="3" Text="{Binding Talkgroups, UpdateSourceTrigger=LostFocus}" Margin="0,3"
                                                      AutomationProperties.Name="Only these talkgroups" ToolTip="Only these talkgroups, e.g. 1000, 1200..1299. Empty = all." />
+                                            <TextBlock Grid.Row="3" Text="Channels" VerticalAlignment="Center" Margin="0,3,8,3" />
+                                            <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding Channels, UpdateSourceTrigger=LostFocus}" Margin="0,3"
+                                                     AutomationProperties.Name="Conventional channels"
+                                                     ToolTip="Conventional (non-trunked) channels to send: frequency in MHz = the number the service knows the channel by, e.g. 154.430=1, 155.100=2. Set the channels up at the service first (Broadcastify Calls slots, or talkgroups in rdio-scanner/OpenMHz). Empty = trunked calls only." />
                                         </Grid>
                                         <TextBlock Text="{Binding Problem}" Opacity="0.75" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        <TextBlock Text="{Binding TestStatus}" TextWrapping="Wrap" Margin="0,4,0,0" FontWeight="SemiBold"
+                                                   Visibility="{Binding TestStatus, Converter={StaticResource EmptyToCollapsed}}" />
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>

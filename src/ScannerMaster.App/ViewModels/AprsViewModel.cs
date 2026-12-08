@@ -144,14 +144,19 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
     private readonly Dispatcher _ui;
     private readonly Dictionary<string, AprsStation> _stations = new(StringComparer.OrdinalIgnoreCase);
 
-    public AprsViewModel(Dispatcher ui, AppSettings? app = null, AprsLog? log = null)
+    private readonly AlertNotifier? _notifier;
+
+    public AprsViewModel(Dispatcher ui, AppSettings? app = null, AprsLog? log = null, AlertNotifier? notifier = null)
     {
         _ui = ui;
         _app = app ?? new AppSettings();
         _log = log ?? new AprsLog();
+        _notifier = notifier;
         _iGateCallsign = _app.Aprs.Callsign;
         _iGatePosition = _app.Aprs.Position;
         _iGateEnabled = _app.Aprs.IGate;
+        _alertMessages = _app.Aprs.AlertMessages;
+        WantAlerts();
         _ = Reload();
         if (_iGateEnabled) StartGate();
         else IGateStatus = "iGate off.";
@@ -177,6 +182,44 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
         _app.Aprs.Callsign = value.Trim().ToUpperInvariant();
         _app.Save();
         if (IGateEnabled) StartGate();
+        WantAlerts();
+        _ = Reload();   // the messages to this callsign
+    }
+
+    // ------------------------------------------------------------------ messages to the user's callsign
+
+    /// <summary>Messages heard addressed to the callsign above (any SSID), newest first.</summary>
+    public ObservableCollection<AprsRow> Messages { get; } = [];
+
+    /// <summary>"Messages to N0CALL (3)" for the tab header.</summary>
+    public string MessagesHeader => AprsMessages.Base(_app.Aprs.Callsign) is { Length: > 0 } me
+        ? $"Messages to {me} ({Messages.Count})"
+        : "Messages to me";
+
+    /// <summary>Show a Windows notification (and pass it to the web remote) when a message to the callsign is heard.</summary>
+    [ObservableProperty] private bool _alertMessages;
+
+    partial void OnAlertMessagesChanged(bool value)
+    {
+        _app.Aprs.AlertMessages = value;
+        _app.Save();
+        WantAlerts();
+    }
+
+    private void WantAlerts() =>
+        _notifier?.Want(nameof(AprsViewModel), AlertMessages && AprsIsGate.IsCallsign(_app.Aprs.Callsign));
+
+    private bool IsForMe(AprsPacket p) => AprsMessages.IsFor(p, _app.Aprs.Callsign);
+
+    private void ShowMessage(LoggedAprs logged, bool alert)
+    {
+        Messages.Insert(0, new AprsRow(logged));
+        while (Messages.Count > 500) Messages.RemoveAt(Messages.Count - 1);
+        OnPropertyChanged(nameof(MessagesHeader));
+        if (!alert || !AlertMessages) return;
+        var p = logged.Packet;
+        _notifier?.Show($"APRS message from {p.Source}", $"To {p.Addressee}: {p.MessageText}", sound: true,
+            () => Application.Current?.MainWindow?.Activate());
     }
 
     partial void OnIGatePositionChanged(string value)
@@ -271,6 +314,7 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
             return;
         }
         Show(logged);
+        if (IsForMe(logged.Packet)) ShowMessage(logged, alert: true);
         if (_gate is { State: IGateState.Connected } gate)
             _ = gate.GateAsync(decoded.Frame).ContinueWith(t =>
             {
@@ -332,7 +376,9 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
         var arrived = _arrived;
         try
         {
-            var (rows, total) = await Task.Run(() => (_log.Query(filter, limit: MaxRows), _log.Count()));
+            var me = AprsMessages.Base(_app.Aprs.Callsign);
+            var (rows, total, mine) = await Task.Run(() => (_log.Query(filter, limit: MaxRows), _log.Count(),
+                me.Length == 0 ? [] : _log.Query(me, limit: 5000).Where(l => IsForMe(l.Packet)).Take(500).ToList()));
             if (generation != _reloadGeneration) return;   // a newer search has started
             // A packet that came in while reading may be missing from the rows or the count: read once more.
             if (retry && _arrived != arrived) { await ReloadAsync(retry: false); return; }
@@ -345,6 +391,9 @@ public sealed partial class AprsViewModel : ObservableObject, IDisposable
             Stations.Clear();
             foreach (var st in sorted) Stations.Add(st);
             _totalPackets = total;
+            Messages.Clear();
+            foreach (var l in mine) Messages.Add(new AprsRow(l));
+            OnPropertyChanged(nameof(MessagesHeader));
             UpdateSummary();
         }
         catch (Exception ex)

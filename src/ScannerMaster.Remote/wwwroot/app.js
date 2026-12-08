@@ -181,6 +181,8 @@ function connectEvents() {
     if (before !== state.selected) loadCalls();
   });
   es.addEventListener('call', (e) => onCall(JSON.parse(e.data)));
+  es.addEventListener('callupdate', (e) => onCallUpdate(JSON.parse(e.data)));
+  es.addEventListener('alert', (e) => onAlert(JSON.parse(e.data)));
   es.addEventListener('error', async () => {
     setLink(false);
     // EventSource can't see HTTP status; check whether we were signed out.
@@ -550,6 +552,77 @@ function onCall(call) {
   renderCalls(call.id);
 }
 
+// A call's upload results or transcript arrived after it was listed.
+function onCallUpdate(call) {
+  const i = state.calls.findIndex((c) => c.id === call.id);
+  if (i < 0) return;
+  state.calls[i] = call;
+  renderCalls();
+}
+
+// ------------------------------------------------------------------ alerts
+
+const MAX_ALERTS = 5;
+state.alertSound = localStorage.getItem('smc.alertSound') === 'on';
+
+function showAlertSoundButton() {
+  const b = $('#alert-sound');
+  b.textContent = state.alertSound ? '🔔' : '🔕';
+  b.title = state.alertSound ? 'Alert sound on' : 'Alert sound off';
+  b.setAttribute('aria-pressed', String(state.alertSound));
+}
+
+$('#alert-sound').addEventListener('click', () => {
+  state.alertSound = !state.alertSound;
+  localStorage.setItem('smc.alertSound', state.alertSound ? 'on' : 'off');
+  showAlertSoundButton();
+  if (state.alertSound) {
+    beep();   // a tap lets the browser play sound later
+    // Notifications only work over HTTPS (or on the PC itself); elsewhere the banner, sound and vibration still do.
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+  }
+});
+showAlertSoundButton();
+
+let beepCtx;
+function beep() {
+  try {
+    beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)();
+    beepCtx.resume();
+    const t = beepCtx.currentTime;
+    for (const [at, f] of [[0, 880], [0.18, 1175]]) {
+      const o = beepCtx.createOscillator();
+      const g = beepCtx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + at);
+      g.gain.exponentialRampToValueAtTime(0.3, t + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.16);
+      o.connect(g).connect(beepCtx.destination);
+      o.start(t + at);
+      o.stop(t + at + 0.17);
+    }
+  } catch { /* no audio */ }
+}
+
+function onAlert(alert) {
+  const list = $('#alerts');
+  const item = el('div', 'alert');
+  item.setAttribute('role', 'alert');
+  const text = el('div', 'alert-text');
+  text.append(el('strong', '', alert.title), el('span', 'dim small', ' ' + timeText(alert.time)), el('div', '', alert.text));
+  const close = el('button', 'icon-btn', '×');
+  close.setAttribute('aria-label', 'Dismiss alert');
+  close.addEventListener('click', () => item.remove());
+  item.append(text, close);
+  list.prepend(item);
+  while (list.children.length > MAX_ALERTS) list.lastElementChild.remove();
+  vibrate([200, 100, 200]);
+  if (state.alertSound) beep();
+  if (document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted') {
+    try { new Notification(alert.title, { body: alert.text, icon: 'icon.png', tag: 'smc-alert' }); } catch { /* not allowed here */ }
+  }
+}
+
 function renderCalls(newId) {
   const list = $('#calls');
   // Keep keyboard / screen-reader focus on the same call's button across the rebuild.
@@ -571,6 +644,8 @@ function renderCalls(newId) {
       el('div', 'sub', sub),
       el('div', 'len', c.seconds != null ? `${c.seconds.toFixed(1)} s` : ''),
     );
+    if (c.transcript) li.append(el('div', 'said', '“' + c.transcript + '”'));
+    if (c.upload) li.append(el('div', 'upload', '⇧ ' + c.upload));
     list.append(li);
   }
   $('#calls-empty').hidden = state.calls.length > 0;

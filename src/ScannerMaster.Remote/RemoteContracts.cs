@@ -30,7 +30,7 @@ public sealed record RemoteScanner(
     bool Recording,
     string AudioStatus);
 
-/// <summary>One logged call.</summary>
+/// <summary>One logged call. <paramref name="Upload"/> is what happened at the upload services, <paramref name="Transcript"/> what was said.</summary>
 public sealed record RemoteCall(
     long Id,
     string Scanner,
@@ -42,7 +42,12 @@ public sealed record RemoteCall(
     string Department,
     string Service,
     int? Rssi,
-    bool HasAudio);
+    bool HasAudio,
+    string Upload = "",
+    string Transcript = "");
+
+/// <summary>An alert raised in the app (a watched talkgroup or unit heard, new or gone signals), passed on to the web remote.</summary>
+public sealed record RemoteAlert(DateTimeOffset Time, string Title, string Text);
 
 public sealed record RemoteResult(bool Ok, string Message)
 {
@@ -84,4 +89,10 @@ public interface IRemoteBackend
 
     /// <summary>Raised (any thread) after a call is written to the log.</summary>
     event Action<RemoteCall>? CallLogged;
+
+    /// <summary>Raised (any thread) when a logged call's upload results or transcript change.</summary>
+    event Action<RemoteCall>? CallUpdated;
+
+    /// <summary>Raised (any thread) when the app shows an alert.</summary>
+    event Action<RemoteAlert>? Alert;
 }

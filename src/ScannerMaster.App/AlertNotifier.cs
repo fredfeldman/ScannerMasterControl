@@ -25,6 +25,9 @@ public sealed class AlertNotifier : IDisposable
     private HwndSource? _window;
     private IntPtr _hIcon;
 
+    /// <summary>Raised (UI thread) for every alert shown, with its title and text (the web remote passes them on).</summary>
+    public event Action<string, string>? Shown;
+
     /// <summary>Whether the tray icon (needed for notifications) is up.</summary>
     public bool Enabled => _window is not null;
 
@@ -103,6 +106,7 @@ public sealed class AlertNotifier : IDisposable
         }
         if (sound) SystemSounds.Exclamation.Play();
         Flash();
+        Shown?.Invoke(title, text);
     }
 
     private static IntPtr LoadIcon()

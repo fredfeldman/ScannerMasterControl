@@ -50,6 +50,11 @@ internal sealed class FakeBackend : IRemoteBackend
 
     public event Action? ScannersChanged;
     public event Action<RemoteCall>? CallLogged;
+    public event Action<RemoteCall>? CallUpdated;
+    public event Action<RemoteAlert>? Alert;
+
+    public void RaiseCallUpdated(RemoteCall call) => CallUpdated?.Invoke(call);
+    public void RaiseAlert(RemoteAlert alert) => Alert?.Invoke(alert);
 
     public Task<IReadOnlyList<RemoteScanner>> GetScannersAsync() => Task.FromResult<IReadOnlyList<RemoteScanner>>(Scanners.ToList());
 

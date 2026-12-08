@@ -105,6 +105,52 @@ public sealed class CallLogTests : IDisposable
         Assert.Equal("-100", CsvExport.Field("-100"));     // negative numbers stay numbers
     }
 
+    [Fact]
+    public void Upload_results_and_transcripts_are_kept_with_the_call()
+    {
+        using var log = new CallLog(DbPath);
+        var id = log.Add("SDS200", Call(1, "Fire Dispatch"), audioPath: @"C:\rec\a.wav");
+        log.Add("SDS200", Call(2, "Police"));
+
+        Assert.NotNull(log.SetUpload(id, "OpenMHz", "waiting"));
+        log.SetUpload(id, "Broadcastify Calls", "failed (401 Unauthorized)");
+        var text = log.SetUpload(id, "OpenMHz", "sent");
+        Assert.Equal("OpenMHz: sent  ·  Broadcastify Calls: failed (401 Unauthorized)", UploadText.Describe(text));
+        Assert.Null(log.SetUpload(9999, "OpenMHz", "sent"));
+
+        Assert.Single(log.WithoutTranscript(10));   // only the recorded call
+        log.SetTranscript(id, "Engine 5 respond to Main Street");
+        Assert.Empty(log.WithoutTranscript(10));
+        var found = Assert.Single(log.Query("main street"));
+        Assert.Equal(id, found.Id);
+        Assert.Equal("Engine 5 respond to Main Street", found.Transcript);
+        Assert.Equal(text, found.Upload);
+    }
+
+    [Fact]
+    public void A_log_from_before_gets_the_new_columns()
+    {
+        Directory.CreateDirectory(_dir);
+        using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={DbPath};Pooling=False"))
+        {
+            old.Open();
+            using var cmd = old.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE calls (id INTEGER PRIMARY KEY AUTOINCREMENT, scanner TEXT NOT NULL, start_utc TEXT NOT NULL, end_utc TEXT,
+                    duration_s REAL, system TEXT, department TEXT, channel TEXT, tgid TEXT, unit_id TEXT, service TEXT,
+                    freq_hz INTEGER, max_rssi INTEGER, audio_path TEXT);
+                INSERT INTO calls (scanner, start_utc, channel) VALUES ('SDS200', '2026-01-01T10:00:00.000Z', 'Old call');
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        using var log = new CallLog(DbPath);
+        var call = Assert.Single(log.Query());
+        Assert.Null(call.Upload);
+        Assert.Null(call.Transcript);
+        log.SetTranscript(call.Id, "hello");
+        Assert.Equal("hello", log.Get(call.Id)!.Transcript);
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

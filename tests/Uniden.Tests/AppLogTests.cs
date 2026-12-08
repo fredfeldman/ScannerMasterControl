@@ -57,6 +57,7 @@ public sealed class AppLogTests : IDisposable
 
     public void Dispose()
     {
+        AppLog.UseFolder(TestLogFolder.Path);   // back to the run's shared folder before this one goes
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 }

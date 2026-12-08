@@ -112,9 +112,16 @@ public sealed partial class SignalFinderViewModel
         var rows = onlySelected || chosen.Count > 1 ? chosen : shown;
         if (onlySelected && chosen.Count == 0)
         {
-            Status = "Select the signals to look up first.";
+            Status = Rows(selected).Count > 0
+                ? "The selected signals aren't in this sweep (greyed out), so there's nothing to look up for them."
+                : "Select the signals to look up first.";
             return;
         }
+        if (rows == shown && rows.Count > 20 && System.Windows.MessageBox.Show(
+                $"Look up all {rows.Count:N0} signals shown in RadioReference?" + "\n\n" +
+                "To look up just some, select them (or right-click one) and choose Look up selected.",
+                "Look up in RadioReference", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question,
+                System.Windows.MessageBoxResult.No) != System.Windows.MessageBoxResult.Yes) return;
         if (rows.Count == 0)
         {
             Status = "Nothing to look up yet: run a sweep or open a saved one.";

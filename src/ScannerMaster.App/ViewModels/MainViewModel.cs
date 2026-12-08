@@ -4,25 +4,46 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScannerMaster.Core;
+using Uniden.Audio;
 using Uniden.Session;
 
 namespace ScannerMaster.App.ViewModels;
 
 /// <summary>The Overview tab: a tile per scanner and the combined call log.</summary>
-public sealed partial class OverviewViewModel : ObservableObject
+public sealed partial class OverviewViewModel : ObservableObject, IDisposable
 {
     private const int MaxCalls = 300;
     private readonly MainViewModel _main;
+    private readonly ClipPlayer _player = new();
+    private RecentCall? _playing;
+    private CallLog? _log;
+    private int _reloadGeneration;
 
-    public OverviewViewModel(MainViewModel main) => _main = main;
+    public OverviewViewModel(MainViewModel main)
+    {
+        _main = main;
+        _player.Finished += () => Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (_playing is not null) _playing.IsPlaying = false;
+            _playing = null;
+        });
+    }
 
     /// <summary>Accessible name of the tab.</summary>
     public override string ToString() => "Overview";
 
     public ObservableCollection<ScannerViewModel> Scanners => _main.Scanners;
 
-    /// <summary>Newest calls from every scanner.</summary>
-    public ObservableCollection<OverviewCall> Calls { get; } = [];
+    /// <summary>Newest calls from every scanner (those matching <see cref="CallFilter"/>).</summary>
+    public ObservableCollection<RecentCall> Calls { get; } = [];
+
+    /// <summary>Shows only calls whose channel, department, system, talkgroup, unit, service or transcript has this.</summary>
+    [ObservableProperty] private string _callFilter = "";
+
+    /// <summary>"300 latest calls" or "12 calls match".</summary>
+    [ObservableProperty] private string _callSummary = "";
+
+    partial void OnCallFilterChanged(string value) => Reload();
 
     public IRelayCommand AddScannerCommand => _main.AddScannerCommand;
 
@@ -38,8 +59,12 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public RecordingCleanupViewModel Cleanup => _main.Cleanup;
 
+    public SpeechToTextViewModel Speech => _main.Speech;
+
     public IRelayCommand ExportProfilesCommand => _main.ExportProfilesCommand;
     public IRelayCommand ImportProfilesCommand => _main.ImportProfilesCommand;
+    public IRelayCommand BackupSettingsCommand => _main.BackupSettingsCommand;
+    public IRelayCommand RestoreSettingsCommand => _main.RestoreSettingsCommand;
 
     /// <summary>Result of the last profile export/import.</summary>
     [ObservableProperty] private string _status = "";
@@ -52,26 +77,84 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     internal void Load(CallLog log)
     {
-        Calls.Clear();
-        foreach (var lc in log.Query(limit: MaxCalls)) Calls.Add(new OverviewCall(lc.Scanner, lc.Call));
+        _log = log;
+        Reload();
     }
 
-    internal void Add(string scanner, CallRecord call)
+    /// <summary>Reads the list again in the background (a big log mustn't freeze the window while typing a filter).</summary>
+    private async void Reload()
     {
-        Calls.Insert(0, new OverviewCall(scanner, call));
-        while (Calls.Count > MaxCalls) Calls.RemoveAt(Calls.Count - 1);
+        if (_log is not { } log) return;
+        var generation = ++_reloadGeneration;
+        var filter = CallFilter.Trim();
+        IReadOnlyList<LoggedCall> rows;
+        try
+        {
+            rows = await Task.Run(() => log.Query(filter.Length == 0 ? null : filter, MaxCalls));
+        }
+        catch (Exception ex)
+        {
+            CallSummary = $"Could not read the call log: {ex.Message}";
+            return;
+        }
+        if (generation != _reloadGeneration) return;
+        Calls.Clear();
+        foreach (var lc in rows) Calls.Add(RecentCall.FromLog(lc));
+        UpdateSummary();
     }
-}
 
-public sealed record OverviewCall(string Scanner, CallRecord Call)
-{
-    public string Time => Call.Start.ToLocalTime() is var t && t.Date == DateTime.Today ? t.ToString("HH:mm:ss") : t.ToString("MM-dd HH:mm:ss");
-    public string Channel => Call.Channel ?? "(unknown)";
-    public string Talkgroup => IdBook.Default.Label(IdKind.Talkgroup, Call.TalkgroupId, Call.System);
-    public string Unit => IdBook.Default.Label(IdKind.Unit, Call.UnitId, Call.System);
-    public string Duration => Call.Duration is { } d ? $"{d.TotalSeconds:F1}s" : "";
-    public string Department => Call.Department ?? "";
-    public string Service => Call.ServiceType ?? "";
+    private void UpdateSummary() => CallSummary = CallFilter.Trim().Length == 0
+        ? $"{Calls.Count:N0} latest calls"
+        : $"{Calls.Count:N0}{(Calls.Count == MaxCalls ? "+" : "")} calls match";
+
+    internal void Add(string scanner, CallRecord call, string? audioPath, long id)
+    {
+        var row = new RecentCall(call, audioPath) { Id = id, Scanner = scanner };
+        if (CallFilter.Trim().Length > 0)
+        {
+            Reload();   // only the log knows whether it matches (the filter also searches transcripts)
+            return;
+        }
+        Calls.Insert(0, row);
+        while (Calls.Count > MaxCalls) Calls.RemoveAt(Calls.Count - 1);
+        UpdateSummary();
+    }
+
+    /// <summary>A logged call's upload results or transcript changed.</summary>
+    internal void ShowCallUpdate(long id, string? upload, string? transcript)
+    {
+        foreach (var c in Calls)
+        {
+            if (c.Id != id) continue;
+            if (upload is not null) c.Upload = upload;
+            if (transcript is not null) c.Transcript = transcript;
+            return;
+        }
+    }
+
+    [RelayCommand]
+    private void PlayCall(RecentCall? call)
+    {
+        if (call?.AudioPath is null) return;
+        if (_playing == call)
+        {
+            _player.Stop();
+            return;
+        }
+        try
+        {
+            _player.Play(call.AudioPath);
+            if (_playing is not null) _playing.IsPlaying = false;
+            _playing = call;
+            call.IsPlaying = true;
+        }
+        catch (Exception ex)
+        {
+            Status = $"Cannot play {System.IO.Path.GetFileName(call.AudioPath)}: {ex.Message}";
+        }
+    }
+
+    public void Dispose() => _player.Dispose();
 }
 
 /// <summary>Window-level state: the scanners, the Overview tab and the selected tab.</summary>
@@ -92,13 +175,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         Tabs.Add(FrequencyLists);
         SignalFinder = new SignalFinderViewModel(this, app);
         Tabs.Add(SignalFinder);
-        Aprs = new AprsViewModel(ui, app);
+        Aprs = new AprsViewModel(ui, app, notifier: Notifier);
         Tabs.Add(Aprs);
         Ids = new IdsViewModel(this, app, Notifier);
         Tabs.Add(Ids);
-        Uploads = new UploadsViewModel(app, ui);
+        Uploads = new UploadsViewModel(app, ui, log);
+        Uploads.CallUploadChanged += (id, text) => ShowCallUpdate(id, text, null);
         Tabs.Add(Uploads);
         Cleanup = new RecordingCleanupViewModel(app);
+        Speech = new SpeechToTextViewModel(app, log, ui);
+        Speech.Transcribed += (id, text) => ShowCallUpdate(id, null, text);
         foreach (var s in app.Scanners) AddTab(s);
         Overview.Load(log);
         _selectedTab = Scanners.Count == 1 ? Scanners[0] : Overview;
@@ -108,6 +194,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     private readonly RemoteBridge _bridge;
+
+    /// <summary>
+    /// A logged call's upload results or transcript changed (null = unchanged): shows it in the scanner's call log,
+    /// the Overview and the web remote. UI thread.
+    /// </summary>
+    internal void ShowCallUpdate(long id, string? upload, string? transcript)
+    {
+        foreach (var s in Scanners) s.ShowCallUpdate(id, upload, transcript);
+        Overview.ShowCallUpdate(id, upload, transcript);
+        _bridge.NotifyCallUpdated(id);
+    }
 
     /// <summary>Web remote access panel (shown on the Overview tab).</summary>
     public RemoteAccessViewModel Remote { get; }
@@ -125,6 +222,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public UploadsViewModel Uploads { get; }
 
     public RecordingCleanupViewModel Cleanup { get; }
+
+    /// <summary>Speech to text for recorded calls (shown on the Overview tab).</summary>
+    public SpeechToTextViewModel Speech { get; }
 
     /// <summary>The tray icon and Windows notifications, shared by every tab that raises alerts.</summary>
     public AlertNotifier Notifier { get; } = new();
@@ -186,6 +286,61 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Saves every setting (not passwords or API keys), the talkgroup and unit names and the band plans to one file.</summary>
+    [RelayCommand]
+    private void BackupSettings()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Back up settings",
+            Filter = "Settings backup (*.smcbackup.zip)|*.smcbackup.zip",
+            FileName = $"scanner-master-{DateTime.Now:yyyyMMdd}{SettingsBackup.Extension}",
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            _app.Save();
+            var what = SettingsBackup.Create(dlg.FileName, _app);
+            Overview.Status = $"Backed up {what} to {dlg.FileName}. API keys and passwords aren't included.";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Overview.Status = $"Backup failed: {ex.Message}";
+        }
+    }
+
+    /// <summary>Replaces every setting with a backup's; the app restarts to do it.</summary>
+    [RelayCommand]
+    private void RestoreSettings()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Restore settings",
+            Filter = "Settings backup (*.smcbackup.zip)|*.smcbackup.zip;*.zip",
+        };
+        if (dlg.ShowDialog() != true) return;
+        IReadOnlyList<string> scanners;
+        try
+        {
+            scanners = SettingsBackup.Stage(dlg.FileName);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            Overview.Status = $"Can't restore that file: {ex.Message}";
+            return;
+        }
+        if (MessageBox.Show($"Replace all settings with the backup's?\n\nScanners in it: {(scanners.Count == 0 ? "none" : string.Join(", ", scanners))}.\n\n" +
+                "The app closes and opens again to do it (scanners disconnect for a moment). Logged calls and recordings stay as they are; " +
+                "the settings from now are kept as settings.json.before-restore.", "Restore settings",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            try { System.IO.File.Delete(System.IO.Path.Combine(AppPaths.DataFolder, "restore-pending" + SettingsBackup.Extension)); }
+            catch (System.IO.IOException) { }
+            return;
+        }
+        SettingsBackup.RestartToRestore();
+    }
+
     /// <summary>Overview first, then one tab per scanner.</summary>
     public ObservableCollection<object> Tabs { get; } = [];
 
@@ -241,13 +396,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private ScannerViewModel AddTab(ScannerSettings settings)
     {
         var vm = new ScannerViewModel(settings, _app, _log, _ui);
-        vm.CallLogged += (s, call, path, _) =>
+        vm.CallLogged += (s, call, path, id) =>
         {
-            Overview.Add(s.Name, call);
-            Uploads.Heard(s.Name, call, path);
+            Overview.Add(s.LogName, call, path, id);
+            Uploads.Heard(s.LogName, call, path, id);
+            Speech.Heard(id, path);
         };
-        vm.AprsReceived += (s, decoded, channel) => Aprs.Add(s.Name, decoded, channel);
-        vm.WatchHeard += (s, call, hits) => Ids.Heard(s.Name, call, hits);
+        vm.AprsReceived += (s, decoded, channel) => Aprs.Add(s.LogName, decoded, channel);
+        vm.WatchHeard += (s, call, hits) => Ids.Heard(s.LogName, call, hits);
         vm.AddId += (kind, id, system, alert) => Ids.AddFromCall(kind, id, system, alert);
         Scanners.Add(vm);
         Tabs.Add(vm);
@@ -265,7 +421,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         SignalFinder.Dispose();
         Ids.Dispose();
         await Uploads.DisposeAsync();
+        await Speech.DisposeAsync();
         Cleanup.Dispose();
+        Overview.Dispose();
         Notifier.Dispose();
     }
 }

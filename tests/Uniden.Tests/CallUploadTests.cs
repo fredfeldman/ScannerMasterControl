@@ -137,6 +137,70 @@ public class CallUploadTests : IDisposable
     }
 
     [Fact]
+    public async Task Conventional_calls_go_out_only_on_the_channels_listed()
+    {
+        var server = new FakeServer();
+        server.Replies.Enqueue(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("0 https://bcfy.upload/abc") });
+        await using var uploader = new CallUploader(new HttpClient(server), FakeM4a);
+        var target = new UploadTarget(UploadKind.Broadcastify, true, "", "k", "42", Channels: "154.430=1, 155.1 = 2");
+        uploader.Targets = [target];
+
+        var onChannel = Call() with { Talkgroup = null, FrequencyHz = 154_430_500 };   // within the 1 kHz the scanner may round by
+        Assert.Equal(1, target.Resolve(onChannel)!.Talkgroup);
+        Assert.Equal(2, target.Resolve(Call() with { Talkgroup = null, FrequencyHz = 155_100_000 })!.Talkgroup);
+        Assert.Null(target.Resolve(Call() with { Talkgroup = null, FrequencyHz = 154_440_000 }));
+        Assert.Null(target.Resolve(Call() with { Talkgroup = null, FrequencyHz = null }));
+        Assert.True(target.Wants(Call()));   // trunked calls still go by talkgroup
+
+        Assert.Equal(1, uploader.Enqueue(onChannel));
+        await Until(() => uploader.Sent == 1);
+        Assert.Equal("1", server.Requests[0].Fields["tg"]);
+        Assert.Equal("154.4305", server.Requests[0].Fields["freq"]);
+
+        Assert.Contains("channel list", (target with { Channels = "154.430, marine 16" }).Problem());
+        Assert.Null(ChannelMap.Find("154.430=1, oops", 154_430_000));   // a list that can't all be read sends nothing
+    }
+
+    [Fact]
+    public async Task Each_calls_outcome_is_reported_as_it_happens()
+    {
+        var server = new FakeServer();
+        server.Replies.Enqueue(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        server.Replies.Enqueue(new HttpResponseMessage(HttpStatusCode.OK));
+        server.Replies.Enqueue(new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("Invalid API key") });
+        var results = new List<(long? Id, string Status)>();
+        await using var uploader = new CallUploader(new HttpClient(server), FakeM4a, delay: (_, _) => Task.CompletedTask);
+        uploader.Result += (c, _, s) => { lock (results) results.Add((c.CallId, s)); };
+        uploader.Targets = [new UploadTarget(UploadKind.RdioScanner, true, "http://rdio", "k", "1")];
+
+        uploader.Enqueue(Call() with { CallId = 5 });
+        await Until(() => uploader.Sent == 1);
+        uploader.Enqueue(Call() with { CallId = 6 });
+        await Until(() => uploader.Failed == 1);
+        lock (results)
+        {
+            Assert.Equal(["waiting", "trying again", "sent"], results.Where(r => r.Id == 5).Select(r => r.Status.Split(' ')[0] == "trying" ? "trying again" : r.Status));
+            Assert.Equal("failed (401 Unauthorized: Invalid API key)", results.Last(r => r.Id == 6).Status);
+        }
+    }
+
+    [Fact]
+    public async Task Send_test_goes_straight_out_and_says_why_not()
+    {
+        var server = new FakeServer();
+        server.Replies.Enqueue(new HttpResponseMessage(HttpStatusCode.OK));
+        server.Replies.Enqueue(new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("Invalid API key") });
+        await using var uploader = new CallUploader(new HttpClient(server), FakeM4a);
+        var target = new UploadTarget(UploadKind.RdioScanner, true, "http://rdio", "k", "1");
+
+        Assert.Null(await uploader.TestAsync(target, Call()));
+        Assert.Equal("401 Unauthorized: Invalid API key", await uploader.TestAsync(target, Call()));
+        Assert.Contains("API key", await uploader.TestAsync(target with { ApiKey = "" }, Call()));
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(0, uploader.Sent + uploader.Failed + uploader.Pending);   // tests don't count as uploads
+    }
+
+    [Fact]
     public async Task A_call_that_finds_the_queue_full_counts_as_failed_not_waiting()
     {
         var server = new StuckServer();
@@ -184,7 +248,9 @@ public class CallUploadTests : IDisposable
         Assert.True(spaced.Wants(Call(1405)));
         Assert.False(spaced.Wants(Call(1350)));
 
-        Assert.Null(UploadCall.From("s", _wav, DateTimeOffset.Now, null, "Sys", null, null, null, 0));    // conventional
+        var conventional = UploadCall.From("s", _wav, DateTimeOffset.Now, null, "Sys", null, null, null, 154_430_000)!;
+        Assert.Null(conventional.Talkgroup);
+        Assert.False(t.Wants(conventional));                                                               // no channels listed
         Assert.Null(UploadCall.From("s", null, DateTimeOffset.Now, null, "Sys", "1234", null, null, 0));   // not recorded
         Assert.Equal(1234, UploadCall.From("s", _wav, DateTimeOffset.Now, null, "Sys", " 01234", null, "x", 0)!.Talkgroup);
 

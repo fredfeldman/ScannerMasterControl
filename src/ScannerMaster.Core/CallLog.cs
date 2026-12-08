@@ -4,8 +4,11 @@ using Uniden.Session;
 
 namespace ScannerMaster.Core;
 
-/// <summary>A call as stored in the log.</summary>
-public sealed record LoggedCall(long Id, string Scanner, CallRecord Call, string? AudioPath);
+/// <summary>
+/// A call as stored in the log. <paramref name="Upload"/> says what happened to it at each upload service (as kept by
+/// <see cref="UploadText"/>); <paramref name="Transcript"/> is what speech-to-text heard in it.
+/// </summary>
+public sealed record LoggedCall(long Id, string Scanner, CallRecord Call, string? AudioPath, string? Upload = null, string? Transcript = null);
 
 /// <summary>
 /// SQLite call log, by default at %LocalAppData%\ScannerMasterControl\calls.db.
@@ -47,6 +50,70 @@ public sealed class CallLog : IDisposable
             CREATE INDEX IF NOT EXISTS ix_calls_start ON calls(start_utc);
             CREATE INDEX IF NOT EXISTS ix_calls_scanner ON calls(scanner, start_utc);
             """);
+        // Columns added in 1.31: logs from before get them, empty.
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var info = _db.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(calls)";
+            using var r = info.ExecuteReader();
+            while (r.Read()) columns.Add(r.GetString(1));
+        }
+        if (!columns.Contains("upload")) Exec("ALTER TABLE calls ADD COLUMN upload TEXT;");
+        if (!columns.Contains("transcript")) Exec("ALTER TABLE calls ADD COLUMN transcript TEXT;");
+    }
+
+    /// <summary>
+    /// Records what happened to the call at one upload service (<paramref name="target"/> is its name), replacing what
+    /// was recorded for that service before. Returns the call's whole upload text, or null if the call isn't in the log.
+    /// </summary>
+    public string? SetUpload(long id, string target, string status)
+    {
+        lock (_lock)
+        {
+            using var get = _db.CreateCommand();
+            get.CommandText = "SELECT upload FROM calls WHERE id = $id";
+            get.Parameters.AddWithValue("$id", id);
+            using (var r = get.ExecuteReader())
+            {
+                if (!r.Read()) return null;
+                var text = UploadText.With(r.IsDBNull(0) ? null : r.GetString(0), target, status);
+                r.Close();
+                using var set = _db.CreateCommand();
+                set.CommandText = "UPDATE calls SET upload = $u WHERE id = $id";
+                set.Parameters.AddWithValue("$u", text);
+                set.Parameters.AddWithValue("$id", id);
+                set.ExecuteNonQuery();
+                return text;
+            }
+        }
+    }
+
+    /// <summary>Stores what speech-to-text heard in the call (the call log filter searches it).</summary>
+    public void SetTranscript(long id, string text)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "UPDATE calls SET transcript = $t WHERE id = $id";
+            cmd.Parameters.AddWithValue("$t", text);
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Recorded calls with no transcript yet, newest first (for speech-to-text to catch up on).</summary>
+    public IReadOnlyList<LoggedCall> WithoutTranscript(int limit)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT * FROM calls WHERE transcript IS NULL AND audio_path IS NOT NULL ORDER BY start_utc DESC, id DESC LIMIT $n";
+            cmd.Parameters.AddWithValue("$n", limit);
+            var result = new List<LoggedCall>();
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) result.Add(Read(r));
+            return result;
+        }
     }
 
     public long Add(string scanner, CallRecord call, string? audioPath = null)
@@ -78,7 +145,7 @@ public sealed class CallLog : IDisposable
 
     /// <summary>
     /// Newest first. <paramref name="filter"/> matches (case-insensitive substring) channel, department,
-    /// system, TGID, unit ID or service. <paramref name="limit"/> null returns everything.
+    /// system, TGID, unit ID, service or transcript. <paramref name="limit"/> null returns everything.
     /// </summary>
     public IReadOnlyList<LoggedCall> Query(string? filter = null, int? limit = 500, DateTimeOffset? from = null, DateTimeOffset? to = null, string? scanner = null)
     {
@@ -91,7 +158,8 @@ public sealed class CallLog : IDisposable
             {
                 where.Add("""
                     (channel LIKE $f ESCAPE '\' OR department LIKE $f ESCAPE '\' OR system LIKE $f ESCAPE '\'
-                     OR tgid LIKE $f ESCAPE '\' OR unit_id LIKE $f ESCAPE '\' OR service LIKE $f ESCAPE '\')
+                     OR tgid LIKE $f ESCAPE '\' OR unit_id LIKE $f ESCAPE '\' OR service LIKE $f ESCAPE '\'
+                     OR transcript LIKE $f ESCAPE '\')
                     """);
                 var escaped = filter.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
                 cmd.Parameters.AddWithValue("$f", $"%{escaped}%");
@@ -158,7 +226,7 @@ public sealed class CallLog : IDisposable
             S("end_utc") is { } end ? DateTimeOffset.Parse(end, CultureInfo.InvariantCulture) : null,
             S("system"), S("department"), S("channel"), S("tgid"), S("unit_id"), S("service"),
             L("freq_hz"), L("max_rssi") is { } rssi ? (int)rssi : null);
-        return new LoggedCall(r.GetInt64(r.GetOrdinal("id")), S("scanner") ?? "", call, S("audio_path"));
+        return new LoggedCall(r.GetInt64(r.GetOrdinal("id")), S("scanner") ?? "", call, S("audio_path"), S("upload"), S("transcript"));
     }
 
     private static string Iso(DateTimeOffset t) => t.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
@@ -174,4 +242,27 @@ public sealed class CallLog : IDisposable
     {
         lock (_lock) _db.Dispose();
     }
+}
+
+/// <summary>
+/// A call's upload results as kept in calls.db: one line per service, "name TAB status".
+/// <see cref="Describe"/> turns them into one line to show.
+/// </summary>
+public static class UploadText
+{
+    /// <summary>The text with <paramref name="target"/>'s line set to <paramref name="status"/>.</summary>
+    public static string With(string? text, string target, string status)
+    {
+        var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var line = $"{target}\t{status.Replace('\n', ' ').Replace('\t', ' ')}";
+        var at = lines.FindIndex(l => l.StartsWith(target + "\t", StringComparison.Ordinal));
+        if (at >= 0) lines[at] = line;   // keeps each service where it first appeared
+        else lines.Add(line);
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>"OpenMHz: sent  ·  Broadcastify Calls: failed (401 Unauthorized)", or "" when nothing was tried.</summary>
+    public static string Describe(string? text) =>
+        string.Join("  ·  ", (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Split('\t', 2) is [var t, var s] ? $"{t}: {s}" : l));
 }

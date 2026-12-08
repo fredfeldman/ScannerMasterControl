@@ -170,6 +170,19 @@ public class AprsPacketTests
     }
 
     [Fact]
+    public void Messages_for_me_match_any_ssid_but_not_acks()
+    {
+        Assert.True(AprsMessages.IsFor(P(":W5ABC-9  :Meet at the club{7"), "w5abc"));
+        Assert.True(AprsMessages.IsFor(P(":W5ABC    :Hi"), "W5ABC-10"));
+        Assert.False(AprsMessages.IsFor(P(":W5ABCD   :Hi"), "W5ABC"));
+        Assert.False(AprsMessages.IsFor(P(":W5ABC-9  :ack7"), "W5ABC"));
+        Assert.False(AprsMessages.IsFor(P(":W5ABC-9  :rej12"), "W5ABC"));
+        Assert.True(AprsMessages.IsFor(P(":W5ABC-9  :acknowledged, see you"), "W5ABC"));
+        Assert.False(AprsMessages.IsFor(P("!3258.00N/09648.00W>W5ABC"), "W5ABC"));
+        Assert.False(AprsMessages.IsFor(P(":W5ABC    :Hi"), ""));
+    }
+
+    [Fact]
     public void Message_object_item_status()
     {
         var m = P(":WB4APR-14:Hello there{001");

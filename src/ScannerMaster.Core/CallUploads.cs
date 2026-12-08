@@ -19,29 +19,38 @@ public enum UploadKind
     Broadcastify,
 }
 
-/// <summary>One finished call to upload: its recording and what the scanner said about it.</summary>
+/// <summary>
+/// One finished call to upload: its recording and what the scanner said about it. <see cref="Talkgroup"/> is null for
+/// a conventional call until a target gives it the channel number set up at that service (<see cref="UploadTarget.Resolve"/>).
+/// <see cref="CallId"/> is its row in the call log, where the upload's outcome is recorded.
+/// </summary>
 public sealed record UploadCall(
     string AudioPath,
     DateTimeOffset Start,
     double Seconds,
-    long Talkgroup,
+    long? Talkgroup,
     long? Unit,
     long? FrequencyHz,
     string? System,
     string? TalkgroupLabel,
-    string Scanner)
+    string Scanner,
+    long? CallId = null)
 {
-    /// <summary>
-    /// The call as an upload, or null when it can't be one: no recording, or no talkgroup number (the call services
-    /// file calls by talkgroup, so conventional channels aren't sent).
-    /// </summary>
+    /// <summary>Trunked (has a talkgroup number) rather than conventional.</summary>
+    public bool IsTrunked => Talkgroup is not null;
+
+    /// <summary>"TG 1234" or "154.4300 MHz", for the upload log.</summary>
+    public string What => Talkgroup is { } tg ? $"TG {tg}" : FrequencyHz is { } f ? $"{f / 1e6:0.0000} MHz" : "call";
+
+    /// <summary>The call as an upload, or null when it has no recording.</summary>
     public static UploadCall? From(string scanner, string? audioPath, DateTimeOffset start, DateTimeOffset? end,
-        string? system, string? talkgroupId, string? talkgroupLabel, string? unitId, long? frequencyHz)
+        string? system, string? talkgroupId, string? talkgroupLabel, string? unitId, long? frequencyHz, long? callId = null)
     {
-        if (string.IsNullOrEmpty(audioPath) || !TryNumber(talkgroupId, out var tg)) return null;
+        if (string.IsNullOrEmpty(audioPath)) return null;
+        long? tg = TryNumber(talkgroupId, out var t) ? t : null;
         long? unit = TryNumber(unitId, out var u) ? u : null;
         var seconds = end is { } e ? Math.Max(0, (e - start).TotalSeconds) : 0;
-        return new UploadCall(audioPath, start, seconds, tg, unit, frequencyHz, system, talkgroupLabel, scanner);
+        return new UploadCall(audioPath, start, seconds, tg, unit, frequencyHz, system, talkgroupLabel, scanner, callId);
     }
 
     private static bool TryNumber(string? text, out long value) =>
@@ -56,22 +65,34 @@ public sealed record UploadTarget(
     string ApiKey,
     string SystemId,
     string Systems = "",
-    string Talkgroups = "")
+    string Talkgroups = "",
+    string Channels = "")
 {
     public const string DefaultOpenMhzServer = "https://api.openmhz.com";
     public const string BroadcastifyUrl = "https://api.broadcastify.com/call-upload";
 
-    /// <summary>Whether the call belongs here: its system is one listed (or none are), and so is its talkgroup.</summary>
-    public bool Wants(UploadCall call)
+    /// <summary>
+    /// Whether the call belongs here: its system is one listed (or none are), and, for a trunked call, so is its
+    /// talkgroup; a conventional call needs its frequency in <see cref="Channels"/>.
+    /// </summary>
+    public bool Wants(UploadCall call) => Resolve(call) is not null;
+
+    /// <summary>
+    /// The call as this target sends it (a conventional call gets the channel number from <see cref="Channels"/>),
+    /// or null when this target doesn't want it.
+    /// </summary>
+    public UploadCall? Resolve(UploadCall call)
     {
-        if (!Enabled) return false;
+        if (!Enabled) return null;
         var systems = Systems.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (systems.Length > 0 && !systems.Any(s => string.Equals(s, call.System?.Trim(), StringComparison.OrdinalIgnoreCase)))
-            return false;
+            return null;
+        if (!call.IsTrunked)
+            return ChannelMap.Find(Channels, call.FrequencyHz) is { } channel ? call with { Talkgroup = channel } : null;
         // An empty list means every talkgroup; one that was filled in but can't be read means none (never "all" by mistake).
-        if (string.IsNullOrWhiteSpace(Talkgroups)) return true;
+        if (string.IsNullOrWhiteSpace(Talkgroups)) return call;
         var ranges = TalkgroupFilter.Parse(Talkgroups, out var bad);
-        return bad.Count == 0 && ranges.Any(r => call.Talkgroup >= r.From && call.Talkgroup <= r.To);
+        return bad.Count == 0 && ranges.Any(r => call.Talkgroup >= r.From && call.Talkgroup <= r.To) ? call : null;
     }
 
     /// <summary>What is missing before this can upload, or null when it is ready.</summary>
@@ -83,8 +104,18 @@ public sealed record UploadTarget(
         UploadKind.OpenMhz when string.IsNullOrWhiteSpace(SystemId) => "needs the OpenMHz system short name",
         UploadKind.Broadcastify when !long.TryParse(SystemId, out _) => "needs the Broadcastify Calls system ID (a number)",
         _ when TalkgroupProblem() is { } p => p,
+        _ when ChannelProblem() is { } p => p,
         _ => null,
     };
+
+    private string? ChannelProblem()
+    {
+        if (string.IsNullOrWhiteSpace(Channels)) return null;
+        ChannelMap.Parse(Channels, out var bad);
+        return bad.Count == 0
+            ? null
+            : $"can't read the channel list ({string.Join(", ", bad.Take(3).Select(b => $"\"{b}\""))}): write frequency=number, e.g. 154.430=1, 155.100=2";
+    }
 
     private string? TalkgroupProblem()
     {
@@ -101,6 +132,46 @@ public sealed record UploadTarget(
         UploadKind.OpenMhz => "OpenMHz",
         _ => "Broadcastify Calls",
     };
+}
+
+/// <summary>
+/// Conventional channels for an upload service, written "154.430=1, 155.100=2": each frequency (MHz) and the number
+/// the service knows that channel by (a Broadcastify Calls slot, or the talkgroup set up for it in rdio-scanner or
+/// OpenMHz). The services only take conventional calls on channels set up there first.
+/// </summary>
+public static class ChannelMap
+{
+    /// <summary>How far a call's frequency may be from the one written (the scanner rounds to its step).</summary>
+    public const long ToleranceHz = 1_000;
+
+    public static List<(long Hz, long Channel)> Parse(string? text, out List<string> unreadable)
+    {
+        var list = new List<(long, long)>();
+        unreadable = [];
+        if (string.IsNullOrWhiteSpace(text)) return list;
+        foreach (var part in text.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var bits = part.Split(['=', ':'], 2, StringSplitOptions.TrimEntries);
+            if (bits.Length == 2
+                && double.TryParse(bits[0], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var mhz) && mhz is > 0 and < 100_000
+                && long.TryParse(bits[1], NumberStyles.None, CultureInfo.InvariantCulture, out var channel))
+                list.Add(((long)Math.Round(mhz * 1e6), channel));
+            else
+                unreadable.Add(part);
+        }
+        return list;
+    }
+
+    /// <summary>The channel number for <paramref name="hz"/>, or null when it isn't listed (or the list can't be read).</summary>
+    public static long? Find(string? text, long? hz)
+    {
+        if (hz is not { } f || string.IsNullOrWhiteSpace(text)) return null;
+        var map = Parse(text, out var bad);
+        if (bad.Count > 0) return null;
+        foreach (var (at, channel) in map)
+            if (Math.Abs(at - f) <= ToleranceHz) return channel;
+        return null;
+    }
 }
 
 /// <summary>Talkgroup lists written "1000, 1200..1299, 3000-3010".</summary>
@@ -139,7 +210,7 @@ public static class UploadRequests
         {
             { new StringContent(t.ApiKey), "key" },
             { new StringContent(t.SystemId.Trim()), "system" },
-            { new StringContent(Num(c.Talkgroup)), "talkgroup" },
+            { new StringContent(Num(c.Talkgroup ?? 0)), "talkgroup" },
             { new StringContent(Num(c.Start.ToUnixTimeSeconds())), "dateTime" },
         };
         if (c.FrequencyHz is { } f) form.Add(new StringContent(Num(f)), "frequency");
@@ -160,7 +231,7 @@ public static class UploadRequests
         var form = new MultipartFormDataContent
         {
             { new StringContent(t.ApiKey), "api_key" },
-            { new StringContent(Num(c.Talkgroup)), "talkgroup_num" },
+            { new StringContent(Num(c.Talkgroup ?? 0)), "talkgroup_num" },
             { new StringContent(Num(c.FrequencyHz ?? 0)), "freq" },
             { new StringContent(Num(start)), "start_time" },
             { new StringContent(Num(start + (long)Math.Ceiling(c.Seconds))), "stop_time" },
@@ -188,7 +259,7 @@ public static class UploadRequests
             { new StringContent(t.SystemId.Trim()), "systemId" },
             { new StringContent(c.Seconds.ToString("0.##", CultureInfo.InvariantCulture)), "callDuration" },
             { new StringContent(Num(c.Start.ToUnixTimeSeconds())), "ts" },
-            { new StringContent(Num(c.Talkgroup)), "tg" },
+            { new StringContent(Num(c.Talkgroup ?? 0)), "tg" },
             { new StringContent(Num(c.Unit ?? 0)), "src" },
             { new StringContent(((c.FrequencyHz ?? 0) / 1e6).ToString("0.######", CultureInfo.InvariantCulture)), "freq" },
             { new StringContent("m4a"), "enc" },
@@ -257,6 +328,12 @@ public sealed class CallUploader : IAsyncDisposable
     /// <summary>Counts changed.</summary>
     public event Action? Changed;
 
+    /// <summary>
+    /// What happened to a call at one target, as it happens: "waiting", "sent", "trying again in 1 min (…)",
+    /// "failed (…)", "skipped (…)". Raised on the uploader's thread.
+    /// </summary>
+    public event Action<UploadCall, UploadTarget, string>? Result;
+
     public int Sent => Volatile.Read(ref _sent);
     public int Failed => Volatile.Read(ref _failed);
     public int Pending => Volatile.Read(ref _pending);
@@ -273,19 +350,40 @@ public sealed class CallUploader : IAsyncDisposable
         int n = 0, dropped = 0;
         foreach (var t in _targets)
         {
-            if (!t.Wants(call) || t.Problem() is not null) continue;
-            if (!_queue.Writer.TryWrite((call, t, 0)))
+            if (t.Problem() is not null || t.Resolve(call) is not { } sent) continue;
+            if (!_queue.Writer.TryWrite((sent, t, 0)))
             {
                 Interlocked.Increment(ref _failed);
                 dropped++;
-                Log?.Invoke($"{t.Name}: too many calls waiting; skipped TG {call.Talkgroup} at {call.Start.ToLocalTime():HH:mm:ss}");
+                Log?.Invoke($"{t.Name}: too many calls waiting; skipped {sent.What} at {sent.Start.ToLocalTime():HH:mm:ss}");
+                Result?.Invoke(sent, t, "skipped (too many calls waiting)");
                 continue;
             }
             Interlocked.Increment(ref _pending);
+            Result?.Invoke(sent, t, "waiting");
             n++;
         }
         if (n > 0 || dropped > 0) Changed?.Invoke();
         return n;
+    }
+
+    /// <summary>
+    /// Sends one call to <paramref name="target"/> straight away, outside the queue and without retrying, to check the
+    /// address and key. Returns null when it went, otherwise what went wrong.
+    /// </summary>
+    public async Task<string?> TestAsync(UploadTarget target, UploadCall call, CancellationToken ct = default)
+    {
+        if (target.Problem() is { } p) return $"{target.Name} {p}";
+        var sent = call.IsTrunked ? call : target.Resolve(call) ?? call with { Talkgroup = 0 };
+        try
+        {
+            var error = await SendAsync(target, sent, ct);
+            return error?.StartsWith("rejected: ", StringComparison.Ordinal) == true ? error["rejected: ".Length..] : error;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return $"can't reach the server ({ex.Message})";
+        }
     }
 
     private async Task WorkAsync()
@@ -312,18 +410,21 @@ public sealed class CallUploader : IAsyncDisposable
                 {
                     Interlocked.Increment(ref _sent);
                     Interlocked.Decrement(ref _pending);
-                    Log?.Invoke($"{target.Name}: sent TG {call.Talkgroup} ({call.Start.ToLocalTime():HH:mm:ss})");
+                    Log?.Invoke($"{target.Name}: sent {call.What} ({call.Start.ToLocalTime():HH:mm:ss})");
+                    Result?.Invoke(call, target, "sent");
                 }
                 else if (attempt < RetryAfter.Length && !error.StartsWith("rejected", StringComparison.Ordinal))
                 {
                     Log?.Invoke($"{target.Name}: {error}; trying again in {Describe(RetryAfter[attempt])}");
+                    Result?.Invoke(call, target, $"trying again in {Describe(RetryAfter[attempt])} ({error})");
                     _ = RetryLaterAsync(call, target, attempt + 1, RetryAfter[attempt], ct);
                 }
                 else
                 {
                     Interlocked.Increment(ref _failed);
                     Interlocked.Decrement(ref _pending);
-                    Log?.Invoke($"{target.Name}: gave up on TG {call.Talkgroup} at {call.Start.ToLocalTime():HH:mm:ss}: {error}");
+                    Log?.Invoke($"{target.Name}: gave up on {call.What} at {call.Start.ToLocalTime():HH:mm:ss}: {error}");
+                    Result?.Invoke(call, target, $"failed ({(error.StartsWith("rejected: ", StringComparison.Ordinal) ? error["rejected: ".Length..] : error)})");
                 }
                 Changed?.Invoke();
             }
@@ -340,6 +441,7 @@ public sealed class CallUploader : IAsyncDisposable
             {
                 Interlocked.Increment(ref _failed);
                 Interlocked.Decrement(ref _pending);
+                Result?.Invoke(call, target, "failed (too many calls waiting to try again)");
                 Changed?.Invoke();
             }
         }

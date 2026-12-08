@@ -109,7 +109,7 @@ public sealed partial class SignalFinderViewModel
         else if (IsSdrListening && SdrRow is { } row) _ = ListenWithSdrAsync(row);
     }
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(StopSdrListeningCommand), nameof(StartCommand), nameof(RepeatCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(ClassifySelectedCommand), nameof(StopSdrListeningCommand), nameof(StartCommand), nameof(RepeatCommand))]
     private bool _isSdrListening;
 
     /// <summary>The signal being listened to.</summary>

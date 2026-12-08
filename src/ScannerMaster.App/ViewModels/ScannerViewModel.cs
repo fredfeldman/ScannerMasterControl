@@ -104,6 +104,12 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     /// <summary>Accessible name of the tab.</summary>
     public override string ToString() => Name;
 
+    /// <summary>
+    /// The name calls, packets and uploads are recorded under: the saved name, which changes only once a rename is
+    /// accepted (Name already holds what was typed while the rename is being checked).
+    /// </summary>
+    public string LogName => _settings.Name;
+
     /// <summary>Tab title; also the scanner name stored with each logged call.</summary>
     [ObservableProperty] private string _name;
 
@@ -863,7 +869,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
     private async void ReloadCallsAsync(bool retry)
     {
         var generation = ++_reloadGeneration;
-        var (filter, name) = (CallFilter, Name);
+        var (filter, name) = (CallFilter, LogName);
         var arrived = _arrived;
         List<LoggedCall> rows;
         int total;
@@ -881,7 +887,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         // A call logged while reading may be missing from the rows or the count: read once more.
         if (retry && _arrived != arrived) { ReloadCallsAsync(retry: false); return; }
         Calls.Clear();
-        foreach (var lc in rows) Calls.Add(new RecentCall(lc.Call, lc.AudioPath));
+        foreach (var lc in rows) Calls.Add(RecentCall.FromLog(lc));
         if (_liveCall is not null && string.IsNullOrWhiteSpace(CallFilter)) Calls.Insert(0, _liveCall);
         _totalCalls = total;
         UpdateSummary();
@@ -971,7 +977,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
         var path = _audio.BeginCall(call);
         _livePath = path;
-        _liveCall = new RecentCall(call, path);
+        _liveCall = new RecentCall(call, path) { Scanner = LogName };
         if (string.IsNullOrWhiteSpace(CallFilter))
         {
             Calls.Insert(0, _liveCall);
@@ -1008,7 +1014,8 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         live?.Apply(call, path);
         try
         {
-            var id = _log.Add(Name, call, path);
+            var id = _log.Add(LogName, call, path);
+            if (live is not null) live.Id = id;
             _totalCalls++;
             _arrived++;
             CallLogged?.Invoke(this, call, path, id);
@@ -1020,6 +1027,18 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
         }
         if (!string.IsNullOrWhiteSpace(CallFilter)) ReloadCalls();
         else UpdateSummary();
+    }
+
+    /// <summary>A logged call's upload results or transcript changed: shows them on its row, if it is listed.</summary>
+    internal void ShowCallUpdate(long id, string? upload, string? transcript)
+    {
+        foreach (var c in Calls)
+        {
+            if (c.Id != id) continue;
+            if (upload is not null) c.Upload = upload;
+            if (transcript is not null) c.Transcript = transcript;
+            return;
+        }
     }
 
     [RelayCommand]
@@ -1054,7 +1073,7 @@ public sealed partial class ScannerViewModel : ObservableObject, IAsyncDisposabl
             FileName = $"calls-{DateTime.Now:yyyyMMdd-HHmm}.csv",
         };
         if (dlg.ShowDialog() != true) return;
-        var (file, filter, name) = (dlg.FileName, CallFilter, Name);
+        var (file, filter, name) = (dlg.FileName, CallFilter, LogName);
         StatusMessage = "Exporting the call log…";
         try
         {

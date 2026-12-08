@@ -342,8 +342,13 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
             Devices.Clear();
             Devices.Add(AnyDevice);
             foreach (var d in found) Devices.Add(d);
+            // The radio picked before stays chosen while it's unplugged, so a Refresh doesn't forget it.
+            var missing = current is not null && !found.Any(d => d.Serial == current);
+            if (missing) Devices.Add(new DeviceChoice(current, $"{RadioName} {current!.TrimStart('0')} (not plugged in)"));
             Device = Devices.FirstOrDefault(d => d.Serial is not null && d.Serial == current) ?? AnyDevice;
-            Status = found.Count switch
+            Status = missing
+                ? $"The {RadioName} you chose ({current!.TrimStart('0')}) isn't plugged in; it stays chosen. Plug it in, or choose another."
+                : found.Count switch
             {
                 0 => Source.Key == "bladerf"
                     ? "No bladeRF found. Plug it in and check its USB driver is installed (it comes with the bladeRF software)."
@@ -919,13 +924,9 @@ public sealed partial class SignalFinderViewModel : ObservableObject, IDisposabl
         _s.ThresholdDb = ThresholdDb;
         _s.ToolsFolder = ToolsFolder;
         _s.CsvFile = CsvFile;
-        // "First one found" as the only choice means no radio is plugged in right now: keep the one picked before.
-        if (!(Device == AnyDevice && Devices.Count <= 1))
-        {
-            if (Source.Key == "hackrf-native") _s.HackRfSerial = Device?.Serial ?? "";
-            if (Source.Key == "bladerf") _s.BladeRfSerial = Device?.Serial ?? "";
-            if (Source.Key == "rtl-native") _s.RtlSdrSerial = Device?.Serial ?? "";
-        }
+        if (Source.Key == "hackrf-native") _s.HackRfSerial = Device?.Serial ?? "";
+        if (Source.Key == "bladerf") _s.BladeRfSerial = Device?.Serial ?? "";
+        if (Source.Key == "rtl-native") _s.RtlSdrSerial = Device?.Serial ?? "";
         _app.Save();
     }
 

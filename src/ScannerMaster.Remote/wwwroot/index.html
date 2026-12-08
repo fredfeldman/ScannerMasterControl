@@ -34,10 +34,13 @@
     <header class="topbar">
       <img src="icon.png" alt="" class="logo" width="28" height="28">
       <nav id="tabs" class="tabs" aria-label="Scanners"></nav>
+      <button id="alert-sound" class="icon-btn" aria-pressed="false" title="Alert sound off" aria-label="Alert sound">🔕</button>
       <span id="link" class="link" role="status" aria-live="polite"></span>
       <button id="logout" class="icon-btn" title="Sign out" aria-label="Sign out">⏻</button>
     </header>
     <div id="offline" class="offline-banner" role="alert" hidden>Reconnecting to Scanner Master Control… The display may be out of date.</div>
+    <!-- Alerts from the app: watched talkgroups and units, new or gone signals, APRS messages to you -->
+    <div id="alerts" class="alert-list" aria-live="assertive"></div>
 
     <main>
       <!-- All scanners -->

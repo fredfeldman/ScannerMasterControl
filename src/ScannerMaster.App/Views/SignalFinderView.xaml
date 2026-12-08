@@ -396,7 +396,7 @@
                         <ContextMenu>
                             <MenuItem Header="Look up selected in RadioReference" Command="{Binding LookUpSelectedCommand}"
                                       CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                            <MenuItem Header="Classify selected" Command="{Binding ClassifyCommand}"
+                            <MenuItem Header="Classify selected" Command="{Binding ClassifySelectedCommand}"
                                       CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                         </ContextMenu>
                     </DataGrid.ContextMenu>

@@ -34,3 +34,16 @@ public sealed class EmptyToCollapsedConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
 }
+
+/// <summary>A share of a size, at most Max (the scanner tiles take at most part of the Overview's height).</summary>
+public sealed class FractionConverter : IValueConverter
+{
+    public double Fraction { get; set; } = 0.5;
+    public double Max { get; set; } = double.PositiveInfinity;
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is double d && d > 0 ? Math.Min(d * Fraction, Max) : Max;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}

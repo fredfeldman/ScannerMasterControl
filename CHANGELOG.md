@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Speech to text on this PC (Whisper).** Tick "Turn recorded calls into text" at the bottom of the Overview, and download a model once (75–466 MB, you choose). Each recorded call's words show in a Said column, in the web remote, and the call filters search them. Nothing is sent anywhere. "Transcribe earlier calls" catches up on the latest 200.
+- **Upload status on each call.** The call logs and the web remote show what happened to each call for each service: waiting, sent, trying again or failed (and why).
+- **Send test** on each upload service sends your latest matching call right away and says what the service answered.
+- **Uploads for conventional calls.** List the channels for each service, e.g. "154.430=1, 155.1=2" (frequency = the service's talkgroup or slot ID). Other conventional calls aren't sent.
+- **Back up and restore all settings in one file** (Overview, "Backup and profiles"): every setting, talkgroup and unit names and band plans. API keys and passwords aren't included; restoring on the same PC keeps the ones you have. The app restarts to restore, and keeps the old settings as settings.json.before-restore.
+- **Play buttons and a filter on the Overview's All calls list.**
+- **APRS messages to your callsign** (any SSID) get their own tab, and a Windows notification if you want one.
+- **Alerts on the web remote.** Alerts show there too, with a sound (the bell button) and a phone notification if you allow it.
+
+### Changes
+- The Overview's clean-up and speech to text settings fold away at the bottom, so the call list keeps its room on small screens. Export and import of scanner profiles moved into the "Backup and profiles" menu.
+
+### Fixes
+- **The signal finder shows your saved radio as "(not plugged in)"** rather than quietly switching to another.
+- **Look up asks first** when it would look up more than 20 signals, and Look up and Classify say when the selected rows aren't in the current sweep.
+- "Classify selected" in the signal finder's right-click menu classifies only the selected rows.
+
 ## 1.30.1 (2026-12-05)
 
 ### Fixes

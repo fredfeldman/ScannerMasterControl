@@ -33,10 +33,12 @@
                       ToolTip="Pass the packets heard on the air to the APRS-IS network (aprs.fi and others). Receive only: nothing is transmitted." />
             <TextBlock Text="Callsign" VerticalAlignment="Center" Margin="14,0,6,0" Opacity="0.8" />
             <TextBox Width="100" Text="{Binding IGateCallsign, UpdateSourceTrigger=LostFocus}" CharacterCasing="Upper"
-                     AutomationProperties.Name="iGate callsign" ToolTip="Your amateur radio callsign, with an SSID if you like (e.g. N0CALL-10). Only licensed amateurs may run an iGate." />
+                     AutomationProperties.Name="Your callsign" ToolTip="Your amateur radio callsign, with an SSID if you like (e.g. N0CALL-10). Used for the iGate (only licensed amateurs may run one) and to pick out messages to you." />
             <TextBlock Text="Position" VerticalAlignment="Center" Margin="14,0,6,0" Opacity="0.8" />
             <TextBox Width="150" Text="{Binding IGatePosition, UpdateSourceTrigger=LostFocus}"
                      AutomationProperties.Name="iGate position" ToolTip="Optional: the iGate's latitude, longitude (e.g. 41.5, -72.75) so it beacons its own position every 30 minutes" />
+            <CheckBox Content="Alert on messages to me" IsChecked="{Binding AlertMessages}" VerticalAlignment="Center" Margin="14,0,0,0"
+                      ToolTip="Show a Windows notification (and one on the web remote) when a message to your callsign, any SSID, is heard" />
             <TextBlock Text="{Binding IGateStatus}" VerticalAlignment="Center" Margin="14,0,0,0" Opacity="0.85" />
         </StackPanel>
 
@@ -98,6 +100,21 @@
                             <DataGridTextColumn Header="Latest" Binding="{Binding Summary}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>
+                    </TabItem>
+                    <TabItem Header="{Binding MessagesHeader}" AutomationProperties.Name="Messages to me">
+                        <DataGrid ItemsSource="{Binding Messages}" SelectedItem="{Binding SelectedPacket}"
+                                  AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0" SelectionMode="Single"
+                                  Background="Transparent" RowBackground="Transparent" BorderThickness="0"
+                                  AutomationProperties.Name="Messages to me">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="Auto" />
+                                <DataGridTextColumn Header="From" Binding="{Binding From}" Width="100" FontWeight="SemiBold" />
+                                <DataGridTextColumn Header="To" Binding="{Binding Logged.Packet.Addressee}" Width="100" />
+                                <DataGridTextColumn Header="Message" Binding="{Binding Logged.Packet.MessageText}" Width="*" />
+                                <DataGridTextColumn Header="Scanner" Binding="{Binding Scanner}" Width="100" />
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </TabItem>
                     <TabItem Header="Map">
                         <DockPanel>

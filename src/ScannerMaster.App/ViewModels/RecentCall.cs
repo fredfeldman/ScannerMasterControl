@@ -28,6 +28,27 @@ public sealed partial class RecentCall : ObservableObject
     [ObservableProperty] private bool _isLive;
     [ObservableProperty] private bool _isPlaying;
 
+    /// <summary>The call's row in calls.db (0 until it is logged).</summary>
+    public long Id { get; set; }
+
+    /// <summary>The scanner it came from (shown in the Overview's combined list).</summary>
+    public string Scanner { get; init; } = "";
+
+    /// <summary>What happened at each upload service, one line ("OpenMHz: sent  ·  …"); empty when none was tried.</summary>
+    [ObservableProperty] private string _upload = "";
+
+    /// <summary>What speech-to-text heard in the recording.</summary>
+    [ObservableProperty] private string _transcript = "";
+
+    /// <summary>A row read back from the call log, with its upload results and transcript.</summary>
+    public static RecentCall FromLog(LoggedCall lc) => new(lc.Call, lc.AudioPath)
+    {
+        Id = lc.Id,
+        Scanner = lc.Scanner,
+        Upload = UploadText.Describe(lc.Upload),
+        Transcript = lc.Transcript ?? "",
+    };
+
     /// <summary>Sticky call log: between transmissions, while the scanner's delay time may still continue this line.</summary>
     [ObservableProperty] private bool _isHanging;
 

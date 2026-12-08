@@ -16,7 +16,7 @@ namespace ScannerMaster.App.ViewModels;
 /// </summary>
 public sealed partial class SignalFinderViewModel
 {
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(StopClassifyingCommand), nameof(ListenSdrCommand), nameof(ScanSdrCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClassifyCommand), nameof(ClassifySelectedCommand), nameof(StopClassifyingCommand), nameof(ListenSdrCommand), nameof(ScanSdrCommand))]
     private bool _isClassifying;
 
     /// <summary>Some signal has been classified, so the Classified column shows.</summary>
@@ -40,9 +40,22 @@ public sealed partial class SignalFinderViewModel
     /// SDR chosen as the source. Fills in tones and NACs that are still empty and marks the signals digital or not.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanClassify))]
-    private async Task ClassifyAsync(System.Collections.IList? selected)
+    private Task ClassifyAsync(System.Collections.IList? selected) => RunClassifyAsync(selected, onlySelected: false);
+
+    /// <summary>Classifies just the selected signals (the grid's right-click menu); never all of them.</summary>
+    [RelayCommand(CanExecute = nameof(CanClassify))]
+    private Task ClassifySelectedAsync(System.Collections.IList? selected) => RunClassifyAsync(selected, onlySelected: true);
+
+    private async Task RunClassifyAsync(System.Collections.IList? selected, bool onlySelected)
     {
         var rows = Rows(selected).Where(r => !r.IsGhost).ToList();
+        if (onlySelected && rows.Count == 0)
+        {
+            Status = Rows(selected).Count > 0
+                ? "The selected signals aren't in this sweep (greyed out), so they can't be classified."
+                : "Select the signals to classify first.";
+            return;
+        }
         var everything = rows.Count == 0;
         if (everything) rows = Candidates.Where(r => !r.IsGhost).ToList();
         if (rows.Count == 0)

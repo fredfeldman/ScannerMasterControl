@@ -139,6 +139,15 @@ public sealed class SignalFinderSettings
 /// this Windows user (<see cref="Secret"/>); on another PC or account they can't be read and must be entered again.
 /// </summary>
 /// <summary>The APRS tab's iGate: passes packets heard on the air to APRS-IS.</summary>
+/// <summary>Speech to text (Whisper, on this PC) for recorded calls.</summary>
+public sealed class SpeechToTextSettings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>Which Whisper model: tiny.en, base.en, small.en or base.</summary>
+    public string Model { get; set; } = "base.en";
+}
+
 public sealed class AprsSettings
 {
     public bool IGate { get; set; }
@@ -148,6 +157,9 @@ public sealed class AprsSettings
 
     /// <summary>The iGate's position for its own beacon ("41.5, -72.75"); empty = no beacon.</summary>
     public string Position { get; set; } = "";
+
+    /// <summary>Notify when a message to <see cref="Callsign"/> (any SSID) is heard.</summary>
+    public bool AlertMessages { get; set; } = true;
 }
 
 /// <summary>One place finished calls are uploaded to; the API key is kept encrypted (see <see cref="Secret"/>).</summary>
@@ -160,6 +172,9 @@ public sealed class UploadTargetSettings
     public string SystemId { get; set; } = "";
     public string Systems { get; set; } = "";
     public string Talkgroups { get; set; } = "";
+
+    /// <summary>Conventional channels to send, "154.430=1, 155.100=2" (frequency in MHz = the number the service knows it by).</summary>
+    public string Channels { get; set; } = "";
 }
 
 public sealed class RadioReferenceSettings
@@ -225,6 +240,8 @@ public sealed class AppSettings
     public List<UploadTargetSettings> Uploads { get; set; } = [];
 
     public AprsSettings Aprs { get; set; } = new();
+
+    public SpeechToTextSettings SpeechToText { get; set; } = new();
 
     // Phase 2/3 single-scanner fields, read once and moved into Scanners[0].
     public string? SerialPort { get; set; }

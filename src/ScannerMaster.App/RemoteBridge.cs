@@ -27,10 +27,32 @@ public sealed class RemoteBridge : IRemoteBackend, IDisposable
         _ui = ui;
         _main.Scanners.CollectionChanged += OnScannersCollectionChanged;
         foreach (var s in _main.Scanners) Hook(s);
+        _main.Notifier.Shown += OnAlertShown;
     }
 
     public event Action? ScannersChanged;
     public event Action<RemoteCall>? CallLogged;
+    public event Action<RemoteCall>? CallUpdated;
+    public event Action<RemoteAlert>? Alert;
+
+    private void OnAlertShown(string title, string text) => Alert?.Invoke(new RemoteAlert(DateTimeOffset.Now, title, text));
+
+    /// <summary>A logged call's upload results or transcript changed: passes the new row on to the web remote.</summary>
+    public void NotifyCallUpdated(long id)
+    {
+        if (CallUpdated is null) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (_log.Get(id) is { } lc) CallUpdated?.Invoke(ToRemote(lc));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Web remote: could not read call {id} to update it ({ex.Message})");
+            }
+        });
+    }
 
     public Task<IReadOnlyList<RemoteScanner>> GetScannersAsync() =>
         _ui.InvokeAsync<IReadOnlyList<RemoteScanner>>(() => _main.Scanners.Select(ToRemote).ToList()).Task;
@@ -48,7 +70,7 @@ public sealed class RemoteBridge : IRemoteBackend, IDisposable
         _ui.Invoke(() => _main.Scanners.FirstOrDefault(s => s.Settings.Id == scannerId)?.TapAudio(onAudio));
 
     public IReadOnlyList<RemoteCall> GetCalls(string? scanner, string? filter, int limit) =>
-        _log.Query(filter, limit, scanner: scanner).Select(c => ToRemote(c.Id, c.Scanner, c.Call, c.AudioPath)).ToList();
+        _log.Query(filter, limit, scanner: scanner).Select(ToRemote).ToList();
 
     public string? GetRecordingPath(long callId) => _log.Get(callId)?.AudioPath;
 
@@ -70,6 +92,9 @@ public sealed class RemoteBridge : IRemoteBackend, IDisposable
         // The sticky display's "Scanning" mark rides in the overlay line, so the web remote shows it too.
         string.Join("  ", new[] { s.DisplayHeldText, s.OverlayText }.Where(t => t.Length > 0)),
         s.Volume, s.Squelch, s.SystemHold, s.DepartmentHold, s.ChannelHold, s.ChannelAvoided, s.Recording, s.AudioStatus);
+
+    private static RemoteCall ToRemote(LoggedCall lc) =>
+        ToRemote(lc.Id, lc.Scanner, lc.Call, lc.AudioPath) with { Upload = UploadText.Describe(lc.Upload), Transcript = lc.Transcript ?? "" };
 
     private static RemoteCall ToRemote(long id, string scanner, CallRecord c, string? audio) => new(
         id, scanner, c.Start, c.Duration?.TotalSeconds is { } secs ? Math.Round(secs, 1) : null,
@@ -100,11 +125,12 @@ public sealed class RemoteBridge : IRemoteBackend, IDisposable
     private void OnScannerPropertyChanged(object? sender, PropertyChangedEventArgs e) => ScannersChanged?.Invoke();
 
     private void OnCallLogged(ScannerViewModel s, CallRecord call, string? path, long id) =>
-        CallLogged?.Invoke(ToRemote(id, s.Name, call, path));
+        CallLogged?.Invoke(ToRemote(id, s.LogName, call, path));
 
     public void Dispose()
     {
         _main.Scanners.CollectionChanged -= OnScannersCollectionChanged;
+        _main.Notifier.Shown -= OnAlertShown;
         foreach (var s in _hooked.ToList()) Unhook(s);
     }
 }

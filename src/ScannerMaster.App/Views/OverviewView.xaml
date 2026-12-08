@@ -8,7 +8,7 @@
              d:DataContext="{d:DesignInstance vm:OverviewViewModel}">
     <DockPanel Margin="12">
     <!-- Web remote access -->
-    <Border DockPanel.Dock="Top" Margin="0,0,0,14" Padding="14,10" CornerRadius="8" BorderThickness="1"
+    <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="14,10" CornerRadius="8" BorderThickness="1"
             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             DataContext="{Binding Remote}">
         <DockPanel>
@@ -47,12 +47,13 @@
                            Visibility="{Binding OtherUrls, Converter={StaticResource EmptyToCollapsed}}" />
                 <TextBlock Text="{Binding Status}" Opacity="0.75" Margin="0,8,0,0" TextWrapping="Wrap" />
                 <TextBlock Opacity="0.6" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="12"
+                           Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
                            Text="For your local network only. Don't forward this port to the internet; use a VPN to reach it from outside." />
             </StackPanel>
         </DockPanel>
     </Border>
 
-    <Grid>
+    <Grid x:Name="CallsArea">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -76,10 +77,19 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <Button DockPanel.Dock="Right" Content="Import profiles…" Command="{Binding ImportProfilesCommand}" Margin="0,0,8,0"
-                    ToolTip="Add scanner profiles (connection, audio and recording options) from a .smcprofiles.json file" />
-            <Button DockPanel.Dock="Right" Content="Export profiles…" Command="{Binding ExportProfilesCommand}" Margin="0,0,8,0"
-                    ToolTip="Save all scanner profiles to a file, e.g. to move them to another PC" />
+            <Menu DockPanel.Dock="Right" Margin="0,0,8,0" VerticalAlignment="Center" Background="Transparent">
+                <MenuItem Header="Backup and profiles ▾" AutomationProperties.Name="Backup and profiles">
+                    <MenuItem Header="Back up settings…" Command="{Binding BackupSettingsCommand}"
+                              ToolTip="Save every setting, the talkgroup and unit names and your band plans to one file (API keys and passwords aren't included)" />
+                    <MenuItem Header="Restore settings…" Command="{Binding RestoreSettingsCommand}"
+                              ToolTip="Replace all settings with a backup's, e.g. on a new PC (the app restarts to do it)" />
+                    <Separator />
+                    <MenuItem Header="Export scanner profiles…" Command="{Binding ExportProfilesCommand}"
+                              ToolTip="Save all scanner profiles to a file, e.g. to move them to another PC" />
+                    <MenuItem Header="Import scanner profiles…" Command="{Binding ImportProfilesCommand}"
+                              ToolTip="Add scanner profiles (connection, audio and recording options) from a .smcprofiles.json file" />
+                </MenuItem>
+            </Menu>
             <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Opacity="0.7" Margin="0,0,12,0" VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis" MaxWidth="500" ToolTip="{Binding Status}" />
             <TextBlock Text="Scanners" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -89,7 +99,7 @@
 
         <!-- One live tile per scanner -->
         <!-- With many scanners the tiles scroll, so the call list below keeps its room. -->
-        <ScrollViewer Grid.Row="1" MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer Grid.Row="1" MaxHeight="{Binding ActualHeight, ElementName=CallsArea, Converter={StaticResource TilesHeight}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <ItemsControl ItemsSource="{Binding Scanners}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -157,7 +167,29 @@
 
         <DockPanel Grid.Row="2" Margin="0,8,0,6">
             <TextBlock DockPanel.Dock="Left" Text="All calls" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <WrapPanel Orientation="Horizontal" DataContext="{Binding Cleanup}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="16,0,0,0">
+            <TextBox DockPanel.Dock="Left" Width="160" Margin="12,0,0,0" VerticalAlignment="Center"
+                     Text="{Binding CallFilter, UpdateSourceTrigger=PropertyChanged, Delay=300}"
+                     AutomationProperties.Name="Filter all calls"
+                     ToolTip="Show only calls whose channel, department, system, talkgroup, unit, service or transcript has this" />
+            <TextBlock DockPanel.Dock="Left" Text="{Binding CallSummary}" Opacity="0.65" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
+        </DockPanel>
+
+        <DockPanel Grid.Row="3">
+        <!-- Speech to text for recorded calls -->
+        <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Expander Margin="0,0,6,0" DataContext="{Binding Cleanup}" AutomationProperties.Name="Recording clean-up">
+            <Expander.Header>
+                <DockPanel>
+                    <TextBlock Text="Recordings" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Status}" Opacity="0.7" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" />
+                </DockPanel>
+            </Expander.Header>
+            <WrapPanel Orientation="Horizontal" Margin="24,4,0,0">
                 <TextBlock Text="Delete recordings older than" VerticalAlignment="Center" Opacity="0.8" />
                 <TextBox Width="44" Margin="6,0" Text="{Binding MaxDays, UpdateSourceTrigger=LostFocus}"
                          AutomationProperties.Name="Delete recordings older than this many days" ToolTip="0 keeps recordings however old they are" />
@@ -167,25 +199,69 @@
                 <TextBlock Text="GB" VerticalAlignment="Center" Opacity="0.8" />
                 <Button Content="Clean up now" Command="{Binding CleanUpNowCommand}" Margin="8,0,0,0"
                         ToolTip="Only .wav files in the app's dated folders are deleted, never anything else in the recording folder" />
-                <TextBlock Text="{Binding Status}" Opacity="0.65" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                           TextTrimming="CharacterEllipsis" MaxWidth="320" ToolTip="{Binding Status}" />
             </WrapPanel>
-        </DockPanel>
-
-        <DataGrid Grid.Row="3" ItemsSource="{Binding Calls}" AutoGenerateColumns="False" IsReadOnly="True"
+        </Expander>
+        <Expander Grid.Column="1" Margin="6,0,0,0" DataContext="{Binding Speech}" AutomationProperties.Name="Speech to text">
+            <Expander.Header>
+                <DockPanel>
+                    <CheckBox Content="Turn recorded calls into text" IsChecked="{Binding Enabled}" VerticalAlignment="Center"
+                              ToolTip="Speech to text on this PC (Whisper): each recorded call's words go in the Said column, and the call filters search them. Nothing is sent anywhere." />
+                    <TextBlock Text="{Binding Status}" Opacity="0.7" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" />
+                </DockPanel>
+            </Expander.Header>
+            <WrapPanel Orientation="Horizontal" Margin="24,4,0,0">
+                <ComboBox ItemsSource="{x:Static vm:SpeechToTextViewModel.Models}" SelectedItem="{Binding Model}" Width="250"
+                          VerticalAlignment="Center" AutomationProperties.Name="Speech to text model" />
+                <Button Content="Download model" Command="{Binding DownloadModelCommand}" Margin="8,0,0,0" VerticalAlignment="Center"
+                        ToolTip="Download the chosen model once, from Hugging Face (ggerganov/whisper.cpp)" />
+                <Button Content="Stop download" Command="{Binding CancelDownloadCommand}" Margin="6,0,0,0" VerticalAlignment="Center"
+                        Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}" />
+                <Button Content="Transcribe earlier calls" Command="{Binding TranscribeEarlierCommand}" Margin="6,0,0,0" VerticalAlignment="Center"
+                        ToolTip="Turn the latest 200 recorded calls that have no text yet into text" />
+            </WrapPanel>
+        </Expander>
+        </Grid>
+        <DataGrid ItemsSource="{Binding Calls}" AutoGenerateColumns="False" IsReadOnly="True"
                   HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" RowHeaderWidth="0"
-                  Background="Transparent" RowBackground="Transparent" BorderThickness="0">
+                  Background="Transparent" RowBackground="Transparent" BorderThickness="0" AutomationProperties.Name="All calls">
             <DataGrid.Columns>
+                <DataGridTemplateColumn Header="" Width="40">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Button Padding="0" MinWidth="28" MinHeight="22" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                    Command="{Binding DataContext.PlayCallCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                    CommandParameter="{Binding}" ToolTip="{Binding AudioPath}"
+                                    Visibility="{Binding HasAudio, Converter={StaticResource BoolToVis}}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Content" Value="&#xE768;" />
+                                        <Setter Property="AutomationProperties.Name" Value="Play recording" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                                <Setter Property="Content" Value="&#xE71A;" />
+                                                <Setter Property="AutomationProperties.Name" Value="Stop" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="110" />
                 <DataGridTextColumn Header="Scanner" Binding="{Binding Scanner}" Width="110" />
                 <DataGridTextColumn Header="Channel" Binding="{Binding Channel}" Width="170" />
                 <DataGridTextColumn Header="TGID" Binding="{Binding Talkgroup}" Width="70" />
                 <DataGridTextColumn Header="Unit" Binding="{Binding Unit}" Width="90" />
                 <DataGridTextColumn Header="Length" Binding="{Binding Duration}" Width="74" />
-                <DataGridTextColumn Header="Department" Binding="{Binding Department}" Width="230" />
-                <DataGridTextColumn Header="Service" Binding="{Binding Service}" Width="*" />
+                <DataGridTextColumn Header="Department" Binding="{Binding Department}" Width="200" />
+                <DataGridTextColumn Header="Service" Binding="{Binding Service}" Width="110" />
+                <DataGridTextColumn Header="Upload" Binding="{Binding Upload}" Width="150" />
+                <DataGridTextColumn Header="Said" Binding="{Binding Transcript}" Width="*" MinWidth="160" />
             </DataGrid.Columns>
         </DataGrid>
+        </DockPanel>
     </Grid>
     </DockPanel>
 </UserControl>

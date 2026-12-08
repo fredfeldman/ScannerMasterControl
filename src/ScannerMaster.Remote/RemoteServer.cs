@@ -111,6 +111,8 @@ public sealed class RemoteServer : IAsyncDisposable
         _cts = new CancellationTokenSource();
         _backend.ScannersChanged += OnScannersChanged;
         _backend.CallLogged += OnCallLogged;
+        _backend.CallUpdated += OnCallUpdated;
+        _backend.Alert += OnAlert;
         _pushLoop = Task.Run(() => PushLoopAsync(_cts.Token));
         Log?.Invoke($"Remote access listening on port {Port}{(LoopbackOnly ? " (loopback only)" : "")}");
     }
@@ -122,6 +124,8 @@ public sealed class RemoteServer : IAsyncDisposable
         _app = null;
         _backend.ScannersChanged -= OnScannersChanged;
         _backend.CallLogged -= OnCallLogged;
+        _backend.CallUpdated -= OnCallUpdated;
+        _backend.Alert -= OnAlert;
         _cts?.Cancel();
         foreach (var ch in _subscribers.Keys) ch.Writer.TryComplete();
         _subscribers.Clear();
@@ -442,6 +446,10 @@ public sealed class RemoteServer : IAsyncDisposable
     private void OnScannersChanged() => Interlocked.Exchange(ref _dirty, 1);
 
     private void OnCallLogged(RemoteCall call) => Broadcast("call", JsonSerializer.Serialize(call, Json));
+
+    private void OnCallUpdated(RemoteCall call) => Broadcast("callupdate", JsonSerializer.Serialize(call, Json));
+
+    private void OnAlert(RemoteAlert alert) => Broadcast("alert", JsonSerializer.Serialize(alert, Json));
 
     /// <summary>Coalesces bursts of state changes into at most one push per throttle period.</summary>
     private async Task PushLoopAsync(CancellationToken ct)

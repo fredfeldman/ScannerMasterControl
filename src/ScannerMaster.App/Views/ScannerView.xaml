@@ -469,7 +469,9 @@
                             <DataGridTextColumn Header="Length" Binding="{Binding Duration}" Width="74" />
                             <DataGridTextColumn Header="RSSI" Binding="{Binding Rssi}" Width="72" />
                             <DataGridTextColumn Header="Department" Binding="{Binding Department}" Width="170" />
-                            <DataGridTextColumn Header="Service" Binding="{Binding Service}" Width="*" />
+                            <DataGridTextColumn Header="Service" Binding="{Binding Service}" Width="110" />
+                            <DataGridTextColumn Header="Upload" Binding="{Binding Upload}" Width="150" />
+                            <DataGridTextColumn Header="Said" Binding="{Binding Transcript}" Width="*" MinWidth="160" />
                         </DataGrid.Columns>
                         <DataGrid.RowStyle>
                             <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
