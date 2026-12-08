@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.31.0 (2026-12-07)
 
 ### New
 - **Speech to text on this PC (Whisper).** Tick "Turn recorded calls into text" at the bottom of the Overview, and download a model once (75–466 MB, you choose). Each recorded call's words show in a Said column, in the web remote, and the call filters search them. Nothing is sent anywhere. "Transcribe earlier calls" catches up on the latest 200.
