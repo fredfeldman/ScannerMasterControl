@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.31.1 (2026-12-07)
+
+### Fixes
+- **Speech to text works in the downloaded app.** In 1.31.0 it stopped with "Native Library not found", because Whisper's DLLs were packed inside the exe; they now come in a runtimes folder next to it. Keep that folder with ScannerMasterControl.exe.
+- The speech to text status shows the calls still waiting when you transcribe earlier calls with it switched off, and the call filter says "1 call matches".
+
 ## 1.31.0 (2026-12-07)
 
 ### New
