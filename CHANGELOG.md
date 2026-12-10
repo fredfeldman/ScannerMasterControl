@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **Restore settings says when it's done.** After the restart, the app now shows what was restored and what to enter again; before, it restored quietly.
+- **The simulated scanners no longer drop recordings.** One of their sample APRS packets stopped their audio for 10 seconds each time it came round, so calls in that time weren't recorded.
+
 ## 1.31.1 (2026-12-07)
 
 ### Fixes

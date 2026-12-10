@@ -23,7 +23,7 @@ public sealed class SimulatedAudioSource : IAudioSource
         ("N0SIM-9", "SY0V5P", "WIDE1-1,WIDE2-1", "`z>boO0>/Simulated mobile"),
         ("N0SIM-13", "APSMC1", "WIDE2-1", "@{0}z3906.00N/09435.00W_180/005g012t061h55b10150Simulated weather"),
         ("N0SIM", "APSMC1", "WIDE2-1", "!3907.20N/09434.10W#PHG5360 Simulated digipeater"),
-        ("N0SIM-7", "APSMC1", "WIDE1-1", ":N0SIM-9  :Hello from the simulator{1"),
+        ("N0SIM-7", "APSMC1", "WIDE1-1", ":N0SIM-9  :Hello from the simulator{{1"),   // {{ is the message number's "{" once formatted
         ("N0SIM-5", "APSMC1", "WIDE2-1", ";SIM-NET  *{0}z3905.50N/09436.20WoNet on 147.000"),
         // Compressed: 39.12°N 94.55°W, course 88°, 36 knots.
         ("N0SIM-9", "APSMC1", "WIDE1-1,WIDE2-1", "=/:bL_6W@n>7P[Simulated compressed beacon"),
@@ -115,10 +115,19 @@ public sealed class SimulatedAudioSource : IAudioSource
         return env * (0.25f * _lp + 0.08f * (float)Math.Sin(_phase));
     }
 
+    /// <summary>How many sample packets the simulator takes turns sending.</summary>
+    internal static int AprsPacketCount => AprsTraffic.Length;
+
+    /// <summary>Sample packet <paramref name="index"/> (wrapping round), with its timestamp filled in.</summary>
+    internal static (string Source, string Dest, string Path, string Info) AprsPacket(int index, DateTime utc)
+    {
+        var (src, dest, path, info) = AprsTraffic[index % AprsTraffic.Length];
+        return (src, dest, path, string.Format(CultureInfo.InvariantCulture, info, utc.ToString("ddHHmm", CultureInfo.InvariantCulture)));
+    }
+
     private float[] NextAprsPacket()
     {
-        var (src, dest, path, info) = AprsTraffic[_aprsIndex++ % AprsTraffic.Length];
-        info = string.Format(CultureInfo.InvariantCulture, info, DateTime.UtcNow.ToString("ddHHmm", CultureInfo.InvariantCulture));
+        var (src, dest, path, info) = AprsPacket(_aprsIndex++, DateTime.UtcNow);
         var audio = AfskModulator.Modulate(Ax25Frame.BuildUi(src, dest, path, info), Rate, preambleFlags: 30);
         // A little receiver hiss on top, as on the air.
         for (var i = 0; i < audio.Length; i++) audio[i] = audio[i] * 0.8f + Noise(0.02f);

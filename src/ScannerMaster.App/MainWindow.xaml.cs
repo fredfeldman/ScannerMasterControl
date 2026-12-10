@@ -23,6 +23,11 @@ public partial class MainWindow : Window
         RestorePlacement();
         if (_settings.LoadProblem is { } problem)
             Loaded += (_, _) => MessageBox.Show(this, problem, "Scanner Master Control", MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (App.RestoreMessage is { } restored)
+        {
+            App.RestoreMessage = null;
+            Loaded += (_, _) => MessageBox.Show(this, restored, "Restore settings", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
     }
 
     /// <summary>Puts the window back where it was, if that spot is still on a connected screen.</summary>

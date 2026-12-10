@@ -28,11 +28,12 @@ public partial class App : Application
         AppLog.Prune();
         AppLog.Info($"Scanner Master Control {AppLog.Version} starting{(AppPaths.IsPortable ? " (portable)" : "")}; data in {AppPaths.DataFolder}");
         // A settings backup chosen with Restore settings… goes in before anything reads the settings.
-        if (SettingsBackup.ApplyPending(e.Args) is { } restored)
-            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
-                () => MessageBox.Show(MainWindow, restored, "Restore settings", MessageBoxButton.OK, MessageBoxImage.Information));
+        RestoreMessage = SettingsBackup.ApplyPending(e.Args);
         base.OnStartup(e);
     }
+
+    /// <summary>What a restore at startup did, for the main window to show once it's open (then null).</summary>
+    internal static string? RestoreMessage { get; set; }
 
     protected override void OnExit(ExitEventArgs e)
     {

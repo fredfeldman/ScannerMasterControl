@@ -183,6 +183,25 @@ public class AprsPacketTests
     }
 
     [Fact]
+    public void The_simulators_sample_packets_all_build_and_parse()
+    {
+        // A packet that couldn't be formatted used to stop the simulator's audio (and its recordings) for 10 s.
+        var utc = new DateTime(2026, 12, 9, 14, 30, 0, DateTimeKind.Utc);
+        for (var i = 0; i < ScannerMaster.App.SimulatedAudioSource.AprsPacketCount; i++)
+        {
+            var (src, dest, path, info) = ScannerMaster.App.SimulatedAudioSource.AprsPacket(i, utc);
+            Assert.DoesNotContain("{0}", info);
+            var frame = Ax25Frame.TryParse(Ax25Frame.BuildUi(src, dest, path, info));
+            Assert.NotNull(frame);
+            Assert.NotEqual(AprsType.Other, AprsPacket.Parse(frame).Type);
+        }
+        var (s, d, p, text) = ScannerMaster.App.SimulatedAudioSource.AprsPacket(3, utc);
+        var message = AprsPacket.Parse(s, d, p, text);
+        Assert.Equal(AprsType.Message, message.Type);
+        Assert.Equal("Hello from the simulator", message.MessageText);
+    }
+
+    [Fact]
     public void Message_object_item_status()
     {
         var m = P(":WB4APR-14:Hello there{001");
