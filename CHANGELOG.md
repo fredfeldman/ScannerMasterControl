@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.31.2 (2026-12-10)
 
 ### Fixes
 - **Restore settings says when it's done.** After the restart, the app now shows what was restored and what to enter again; before, it restored quietly.
